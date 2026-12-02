@@ -1,0 +1,51 @@
+{
+  "name": "aquasafe",
+  "version": "0.0.0",
+  "scripts": {
+    "start": "nx serve aquasafe",
+    "start:back": "nx serve aquasafe-backend",
+    "build": "nx run-many -t build",
+    "build:front": "nx build aquasafe",
+    "build:back": "nx build aquasafe-backend",
+    "test": "nx test aquasafe",
+    "test:all": "nx run-many -t test",
+    "prisma:generate": "nx run aquasafe-backend:prisma-generate",
+    "graph": "nx graph"
+  },
+  "private": true,
+  "packageManager": "npm@11.8.0",
+  "dependencies": {
+    "@angular/common": "^21.2.0",
+    "@angular/compiler": "^21.2.0",
+    "@angular/core": "^21.2.0",
+    "@angular/forms": "^21.2.0",
+    "@angular/platform-browser": "^21.2.0",
+    "@angular/router": "^21.2.0",
+    "@lucide/angular": "^1.43.0",
+    "@types/leaflet": "^1.9.22",
+    "@types/qrcode": "^1.5.6",
+    "leaflet": "^1.9.4",
+    "lucide-angular": "^1.0.0",
+    "qrcode": "^1.5.4",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular-devkit/core": "^21.2.23",
+    "@angular-devkit/schematics": "^21.2.23",
+    "@angular/build": "^21.2.23",
+    "@angular/cli": "^21.2.23",
+    "@angular/compiler-cli": "^21.2.0",
+    "@nx/angular": "24.0.6",
+    "@nx/workspace": "24.0.6",
+    "@schematics/angular": "^21.2.23",
+    "@tailwindcss/postcss": "^4.1.12",
+    "jsdom": "^28.0.0",
+    "nx": "24.0.6",
+    "postcss": "^8.5.3",
+    "prettier": "^3.8.1",
+    "tailwindcss": "^4.1.12",
+    "typescript": "~5.9.2",
+    "vitest": "^4.0.8"
+  }
+}

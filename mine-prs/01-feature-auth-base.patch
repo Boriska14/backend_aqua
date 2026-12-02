@@ -1,0 +1,2927 @@
+From 66af4e578243386a1bfd7a3e8a4cdb5ed7673bb5 Mon Sep 17 00:00:00 2001
+From: AquaSafe Integration <integration@aquasafe.cm>
+Date: Wed, 2 Dec 2026 12:12:21 +0000
+Subject: [PATCH] feat(auth): add auth-base models, passport jwt, rbac and
+ audit foundation
+
+---
+ backend/.env.example                          |  10 +-
+ backend/.eslintignore                         |   3 +
+ backend/.eslintrc.js                          |  26 +++
+ backend/.prettierrc                           |   4 +
+ backend/jest.config.ts                        |  19 ++
+ backend/nest-cli.json                         |   1 +
+ backend/package.json                          |  33 +++-
+ backend/prisma/schema.prisma                  | 161 ++++++++++++++++-
+ backend/project.json                          |  14 ++
+ backend/src/app.controller.ts                 |  17 +-
+ backend/src/app.module.ts                     |  79 ++++++++-
+ .../common/decorators/audited.decorator.ts    |  16 ++
+ .../decorators/current-user.decorator.ts      |  13 ++
+ .../src/common/decorators/public.decorator.ts |   4 +
+ .../src/common/decorators/roles.decorator.ts  |   5 +
+ .../decorators/strong-auth.decorator.ts       |   4 +
+ backend/src/common/dto/page-query.dto.ts      |  18 ++
+ .../common/filters/problem-details.filter.ts  | 125 +++++++++++++
+ backend/src/common/guards/jwt-auth.guard.ts   |  42 +++++
+ .../src/common/guards/jwt.strategy.spec.ts    |  73 ++++++++
+ backend/src/common/guards/jwt.strategy.ts     |  69 ++++++++
+ backend/src/common/guards/rbac-scope.spec.ts  | 100 +++++++++++
+ backend/src/common/guards/roles.guard.ts      |  40 +++++
+ .../src/common/guards/scope-policy.service.ts |  52 ++++++
+ backend/src/common/guards/scope.module.ts     |   9 +
+ .../src/common/guards/strong-auth.guard.ts    |  40 +++++
+ backend/src/common/i18n/en.json               |  63 +++++++
+ backend/src/common/i18n/fr.json               |  63 +++++++
+ backend/src/common/i18n/i18n.module.ts        |   9 +
+ backend/src/common/i18n/i18n.service.ts       |  70 ++++++++
+ .../interceptors/no-store.interceptor.ts      |  13 ++
+ .../src/common/pagination/paginate.helper.ts  |  44 +++++
+ backend/src/common/types/auth-user.type.ts    |  24 +++
+ backend/src/common/utils/crypto.util.ts       |  88 ++++++++++
+ .../src/common/utils/password.util.spec.ts    |  10 ++
+ backend/src/common/utils/password.util.ts     |  23 +++
+ backend/src/config/configuration.ts           |  45 +++++
+ backend/src/config/env.validation.ts          |  43 +++++
+ backend/src/main.ts                           |  85 +++++----
+ backend/src/modules/audit/audit.controller.ts |  66 +++++++
+ .../src/modules/audit/audit.interceptor.ts    |  45 +++++
+ backend/src/modules/audit/audit.module.ts     |  19 ++
+ backend/src/modules/audit/audit.service.ts    |  60 +++++++
+ .../src/modules/audit/dto/audit-query.dto.ts  |  30 ++++
+ backend/src/modules/auth/auth.module.ts       |  23 +++
+ backend/src/prisma/prisma.module.ts           |   9 +
+ backend/src/prisma/prisma.service.ts          |  18 ++
+ backend/test/auth-base.e2e-spec.ts            | 164 ++++++++++++++++++
+ backend/test/jest-e2e.json                    |  13 ++
+ backend/tsconfig.build.json                   |   2 +-
+ backend/tsconfig.json                         |   8 +-
+ backend/tsconfig.prod.json                    |  10 ++
+ libs/shared/src/enums/index.ts                | 155 +++++++++++------
+ libs/shared/src/models/index.ts               | 128 ++++++++------
+ 54 files changed, 2134 insertions(+), 173 deletions(-)
+ create mode 100644 backend/.eslintignore
+ create mode 100644 backend/.eslintrc.js
+ create mode 100644 backend/.prettierrc
+ create mode 100644 backend/jest.config.ts
+ create mode 100644 backend/src/common/decorators/audited.decorator.ts
+ create mode 100644 backend/src/common/decorators/current-user.decorator.ts
+ create mode 100644 backend/src/common/decorators/public.decorator.ts
+ create mode 100644 backend/src/common/decorators/roles.decorator.ts
+ create mode 100644 backend/src/common/decorators/strong-auth.decorator.ts
+ create mode 100644 backend/src/common/dto/page-query.dto.ts
+ create mode 100644 backend/src/common/filters/problem-details.filter.ts
+ create mode 100644 backend/src/common/guards/jwt-auth.guard.ts
+ create mode 100644 backend/src/common/guards/jwt.strategy.spec.ts
+ create mode 100644 backend/src/common/guards/jwt.strategy.ts
+ create mode 100644 backend/src/common/guards/rbac-scope.spec.ts
+ create mode 100644 backend/src/common/guards/roles.guard.ts
+ create mode 100644 backend/src/common/guards/scope-policy.service.ts
+ create mode 100644 backend/src/common/guards/scope.module.ts
+ create mode 100644 backend/src/common/guards/strong-auth.guard.ts
+ create mode 100644 backend/src/common/i18n/en.json
+ create mode 100644 backend/src/common/i18n/fr.json
+ create mode 100644 backend/src/common/i18n/i18n.module.ts
+ create mode 100644 backend/src/common/i18n/i18n.service.ts
+ create mode 100644 backend/src/common/interceptors/no-store.interceptor.ts
+ create mode 100644 backend/src/common/pagination/paginate.helper.ts
+ create mode 100644 backend/src/common/types/auth-user.type.ts
+ create mode 100644 backend/src/common/utils/crypto.util.ts
+ create mode 100644 backend/src/common/utils/password.util.spec.ts
+ create mode 100644 backend/src/common/utils/password.util.ts
+ create mode 100644 backend/src/config/configuration.ts
+ create mode 100644 backend/src/config/env.validation.ts
+ create mode 100644 backend/src/modules/audit/audit.controller.ts
+ create mode 100644 backend/src/modules/audit/audit.interceptor.ts
+ create mode 100644 backend/src/modules/audit/audit.module.ts
+ create mode 100644 backend/src/modules/audit/audit.service.ts
+ create mode 100644 backend/src/modules/audit/dto/audit-query.dto.ts
+ create mode 100644 backend/src/modules/auth/auth.module.ts
+ create mode 100644 backend/src/prisma/prisma.module.ts
+ create mode 100644 backend/src/prisma/prisma.service.ts
+ create mode 100644 backend/test/auth-base.e2e-spec.ts
+ create mode 100644 backend/test/jest-e2e.json
+ create mode 100644 backend/tsconfig.prod.json
+
+diff --git a/backend/.env.example b/backend/.env.example
+index 58a418f..80ad7d1 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -6,18 +6,22 @@
+ NODE_ENV=development
+ PORT=3000
+ API_PREFIX=/api/v1
++CORS_ORIGINS=http://localhost:4200,http://localhost:3000
++LOG_LEVEL=info
++DEFAULT_LOCALE=fr
+ 
+ # Connexion Base de Données PostgreSQL + PostGIS
+ DATABASE_URL="postgresql://aquasafe_user:aquasafe_password@localhost:5432/aquasafe_db?schema=public"
+ 
+ # Sécurité & Tokens JWT
+-JWT_SECRET="CHANGE_ME_SUPER_SECRET_KEY_FOR_PILOTE_2026"
++JWT_SECRET="CHANGE_ME_SUPER_SECRET_KEY_AT_LEAST_32_CHARS"
+ JWT_EXPIRES_IN="1h"
+-JWT_REFRESH_SECRET="CHANGE_ME_SUPER_REFRESH_SECRET_KEY_2026"
++JWT_REFRESH_SECRET="CHANGE_ME_SUPER_REFRESH_SECRET_KEY_AT_LEAST_32"
+ JWT_REFRESH_EXPIRES_IN="7d"
++IP_HASH_SALT="CHANGE_ME_RANDOM_IP_HASH_SALT_MIN_16_CHARS"
+ 
+ # Sécurité 2FA TOTP (RFC 6238)
+-TOTP_ENCRYPTION_KEY="CHANGE_ME_32_BYTE_HEX_KEY_FOR_AES_ENCRYPTION"
++TOTP_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+ TOTP_APP_NAME="AquaSafe Cameroun"
+ 
+ # Traçabilité & QR Code
+diff --git a/backend/.eslintignore b/backend/.eslintignore
+new file mode 100644
+index 0000000..14489c8
+--- /dev/null
++++ b/backend/.eslintignore
+@@ -0,0 +1,3 @@
++dist/
++node_modules/
++src/app.service.ts
+diff --git a/backend/.eslintrc.js b/backend/.eslintrc.js
+new file mode 100644
+index 0000000..971b04c
+--- /dev/null
++++ b/backend/.eslintrc.js
+@@ -0,0 +1,26 @@
++module.exports = {
++  parser: '@typescript-eslint/parser',
++  parserOptions: {
++    project: 'tsconfig.json',
++    tsconfigRootDir: __dirname,
++    sourceType: 'module',
++  },
++  plugins: ['@typescript-eslint/eslint-plugin'],
++  extends: [
++    'plugin:@typescript-eslint/recommended',
++    'plugin:prettier/recommended',
++  ],
++  root: true,
++  env: {
++    node: true,
++    jest: true,
++  },
++  ignorePatterns: ['.eslintrc.js', 'dist/', 'node_modules/'],
++  rules: {
++    '@typescript-eslint/interface-name-prefix': 'off',
++    '@typescript-eslint/explicit-function-return-type': 'off',
++    '@typescript-eslint/explicit-module-boundary-types': 'off',
++    '@typescript-eslint/no-explicit-any': 'warn',
++    '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
++  },
++};
+diff --git a/backend/.prettierrc b/backend/.prettierrc
+new file mode 100644
+index 0000000..5ac85e2
+--- /dev/null
++++ b/backend/.prettierrc
+@@ -0,0 +1,4 @@
++{
++  "printWidth": 100,
++  "singleQuote": true
++}
+diff --git a/backend/jest.config.ts b/backend/jest.config.ts
+new file mode 100644
+index 0000000..49480e8
+--- /dev/null
++++ b/backend/jest.config.ts
+@@ -0,0 +1,19 @@
++import type { Config } from 'jest';
++
++const config: Config = {
++  moduleFileExtensions: ['js', 'json', 'ts'],
++  rootDir: 'src',
++  testRegex: '.*\.spec\.ts$',
++  transform: {
++    '^.+\.(t|j)s$': 'ts-jest',
++  },
++  moduleNameMapper: {
++    '^@/(.*)$': '<rootDir>/$1',
++    '^@aquasafe/shared$': '<rootDir>/../../libs/shared/src/index.ts',
++  },
++  collectCoverageFrom: ['**/*.(t|j)s'],
++  coverageDirectory: '../coverage',
++  testEnvironment: 'node',
++};
++
++export default config;
+diff --git a/backend/nest-cli.json b/backend/nest-cli.json
+index f9aa683..909c18d 100644
+--- a/backend/nest-cli.json
++++ b/backend/nest-cli.json
+@@ -2,6 +2,7 @@
+   "$schema": "https://json.schemastore.org/nest-cli",
+   "collection": "@nestjs/schematics",
+   "sourceRoot": "src",
++  "entryFile": "backend/src/main",
+   "compilerOptions": {
+     "deleteOutDir": true
+   }
+diff --git a/backend/package.json b/backend/package.json
+index 89fbc03..a0d1434 100644
+--- a/backend/package.json
++++ b/backend/package.json
+@@ -1,17 +1,21 @@
+ {
+   "name": "aquasafe-backend",
+   "version": "1.0.0",
+-  "description": "AquaSafe API Backend - Dispositif National de Traçabilité de la Qualité de l'Eau (MINEE Cameroun / MINERVE)",
++  "description": "Backend API AquaSafe - Dispositif National de Traçabilité de la Qualité de l'Eau (MINEE Cameroun / MINERVE)",
+   "private": true,
+   "license": "UNLICENSED",
+   "scripts": {
+     "build": "nest build",
+-    "format": "prettier --write \"src/**/*.ts\"",
++    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+     "start": "nest start",
+     "start:dev": "nest start --watch",
+     "start:debug": "nest start --debug --watch",
+-    "start:prod": "node dist/main",
+-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
++    "start:prod": "TS_NODE_PROJECT=tsconfig.prod.json node -r tsconfig-paths/register dist/backend/src/main",
++    "lint": "eslint \"{src,test}/**/*.ts\"",
++    "test": "jest",
++    "test:watch": "jest --watch",
++    "test:cov": "jest --coverage",
++    "test:e2e": "jest --config ./test/jest-e2e.json",
+     "prisma:generate": "prisma generate",
+     "prisma:migrate": "prisma migrate dev"
+   },
+@@ -23,30 +27,47 @@
+     "@nestjs/passport": "^10.0.3",
+     "@nestjs/platform-express": "^10.4.0",
+     "@nestjs/swagger": "^7.4.0",
++    "@nestjs/throttler": "^6.2.1",
+     "@prisma/client": "^5.19.0",
+     "argon2": "^0.41.1",
+     "class-transformer": "^0.5.1",
+     "class-validator": "^0.14.1",
++    "helmet": "^8.0.0",
++    "nestjs-pino": "^4.1.0",
+     "otplib": "^12.0.1",
+     "passport": "^0.7.0",
+     "passport-jwt": "^4.0.1",
++    "pino-http": "^10.3.0",
+     "qrcode": "^1.5.4",
+     "reflect-metadata": "^0.2.2",
+-    "rxjs": "^7.8.1"
++    "rxjs": "^7.8.1",
++    "zod": "^3.24.2",
++    "tsconfig-paths": "^4.2.0"
+   },
+   "devDependencies": {
+     "@nestjs/cli": "^10.4.5",
+     "@nestjs/schematics": "^10.1.4",
+     "@nestjs/testing": "^10.4.0",
+     "@types/express": "^4.17.21",
++    "@types/jest": "^29.5.14",
+     "@types/node": "^22.5.0",
+     "@types/passport-jwt": "^4.0.1",
+     "@types/qrcode": "^1.5.5",
++    "@types/supertest": "^6.0.2",
++    "@typescript-eslint/eslint-plugin": "^8.26.1",
++    "@typescript-eslint/parser": "^8.26.1",
++    "eslint": "^8.57.1",
++    "eslint-config-prettier": "^10.0.1",
++    "eslint-plugin-prettier": "^5.2.3",
++    "jest": "^29.7.0",
++    "pino-pretty": "^13.0.0",
++    "prettier": "^3.8.1",
+     "prisma": "^5.19.0",
+     "source-map-support": "^0.5.21",
++    "supertest": "^7.0.0",
++    "ts-jest": "^29.2.6",
+     "ts-loader": "^9.5.1",
+     "ts-node": "^10.9.2",
+-    "tsconfig-paths": "^4.2.0",
+     "typescript": "^5.5.4"
+   }
+ }
+diff --git a/backend/prisma/schema.prisma b/backend/prisma/schema.prisma
+index d815877..500a4ed 100644
+--- a/backend/prisma/schema.prisma
++++ b/backend/prisma/schema.prisma
+@@ -1,5 +1,5 @@
+-// Prisma Schema - AquaSafe Backend API
+-// Modèle relationnel 25 entités & PostGIS (MINEE Cameroun / MINERVE)
++// Prisma Schema - AquaSafe Backend API (socle authentification & audit)
++// Prisma 5.19 + PostgreSQL + PostGIS (MINEE Cameroun / MINERVE)
+ 
+ generator client {
+   provider        = "prisma-client-js"
+@@ -11,3 +11,160 @@ datasource db {
+   url        = env("DATABASE_URL")
+   extensions = [postgis()]
+ }
++
++enum Role {
++  PROPRIETAIRE
++  ENTREPRISE_FORAGE_ONG
++  AGENT_COMMUNAL
++  AGENT_PRELEVEUR
++  LABORATOIRE
++  ENTREPRISE_TRAITEMENT
++  MINEE
++  ADMIN
++}
++
++enum UserStatus {
++  PENDING
++  ACTIVE
++  LOCKED
++  DISABLED
++}
++
++enum AuthCodePurpose {
++  LOGIN
++  REGISTER
++  PASSWORD_RESET
++  EMAIL_VERIFY
++}
++
++model User {
++  id                 String     @id @default(uuid())
++  role               Role
++  status             UserStatus @default(ACTIVE)
++  fullName           String
++  phone              String     @unique
++  email              String?    @unique
++  emailVerifiedAt    DateTime?
++  passwordHash       String?
++  locale             String     @default("fr")
++  communeId          Int?
++  laboratoireId      String?
++  organisationId     String?
++  habilitationUntil  DateTime?
++  mfaEnabled         Boolean    @default(false)
++  mustChangePassword Boolean    @default(false)
++  failedLogins       Int        @default(0)
++  lockedUntil        DateTime?
++  lastLoginAt        DateTime?
++  createdAt          DateTime   @default(now())
++  updatedAt          DateTime   @updatedAt
++
++  authCodes     UserAuthCode[]
++  totpSecret    TotpSecret?
++  backupCodes   BackupCode[]
++  refreshTokens RefreshToken[]
++  communeScopes UserCommuneScope[]
++
++  @@index([role, status])
++  @@index([communeId])
++  @@index([laboratoireId])
++  @@map("users")
++}
++
++model UserAuthCode {
++  id         String          @id @default(uuid())
++  userId     String?
++  phone      String?
++  email      String?
++  codeHash   String
++  purpose    AuthCodePurpose
++  attempts   Int             @default(0)
++  expiresAt  DateTime
++  consumedAt DateTime?
++  createdAt  DateTime        @default(now())
++
++  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
++
++  @@index([phone, createdAt])
++  @@index([email, createdAt])
++  @@index([expiresAt])
++  @@map("user_auth_codes")
++}
++
++model TotpSecret {
++  id              String    @id @default(uuid())
++  userId          String    @unique
++  encryptedSecret String
++  iv              String
++  authTag         String
++  confirmedAt     DateTime?
++  createdAt       DateTime  @default(now())
++
++  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
++
++  @@map("totp_secrets")
++}
++
++model BackupCode {
++  id        String    @id @default(uuid())
++  userId    String
++  codeHash  String
++  usedAt    DateTime?
++  createdAt DateTime  @default(now())
++
++  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
++
++  @@index([userId])
++  @@map("backup_codes")
++}
++
++model RefreshToken {
++  id           String    @id @default(uuid())
++  userId       String
++  familyId     String
++  tokenHash    String    @unique
++  expiresAt    DateTime
++  revokedAt    DateTime?
++  replacedById String?
++  createdAt    DateTime  @default(now())
++
++  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
++
++  @@index([userId])
++  @@index([familyId])
++  @@index([expiresAt])
++  @@map("refresh_tokens")
++}
++
++model UserCommuneScope {
++  id        String   @id @default(uuid())
++  userId    String
++  communeId Int
++  createdAt DateTime @default(now())
++
++  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
++
++  @@unique([userId, communeId])
++  @@index([communeId])
++  @@map("user_commune_scopes")
++}
++
++model AuditLog {
++  seq        BigInt   @id @default(autoincrement())
++  ts         DateTime @default(now()) @db.Timestamptz(6)
++  actorId    String?
++  actorRole  Role?
++  action     String
++  entityType String
++  entityId   String
++  reason     String?
++  before     Json?
++  after      Json?
++  ip         String?
++  prevHash   String
++  hash       String
++
++  @@index([entityType, entityId])
++  @@index([actorId, ts])
++  @@map("audit_log")
++}
+diff --git a/backend/project.json b/backend/project.json
+index ebd054b..0a6d8f1 100644
+--- a/backend/project.json
++++ b/backend/project.json
+@@ -24,6 +24,20 @@
+         "cwd": "backend"
+       }
+     },
++    "lint": {
++      "command": "npm run lint",
++      "options": {
++        "cwd": "backend"
++      },
++      "cache": true
++    },
++    "test": {
++      "command": "npm test",
++      "options": {
++        "cwd": "backend"
++      },
++      "cache": true
++    },
+     "prisma-generate": {
+       "command": "npx prisma generate",
+       "options": {
+diff --git a/backend/src/app.controller.ts b/backend/src/app.controller.ts
+index d0b84f6..1fc1e0e 100644
+--- a/backend/src/app.controller.ts
++++ b/backend/src/app.controller.ts
+@@ -1,5 +1,6 @@
+ import { Controller, Get } from '@nestjs/common';
+-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
++import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
++import { Public } from './common/decorators/public.decorator';
+ import { AppService } from './app.service';
+ 
+ @ApiTags('Santé & Système')
+@@ -7,24 +8,16 @@ import { AppService } from './app.service';
+ export class AppController {
+   constructor(private readonly appService: AppService) {}
+ 
++  @Public()
+   @Get('health')
+   @ApiOperation({
+     summary: 'Sonde de santé et métadonnées du système',
+-    description: 'Renvoie l\'état opérationnel de l\'API AquaSafe, l\'horodatage UTC et le jalon contractuel.',
++    description:
++      "Renvoie l'état opérationnel de l'API AquaSafe, l'horodatage UTC et le jalon contractuel.",
+   })
+   @ApiResponse({
+     status: 200,
+     description: 'Système opérationnel.',
+-    schema: {
+-      example: {
+-        status: 'ok',
+-        service: 'AquaSafe Backend API',
+-        version: '1.0.0',
+-        environment: 'development',
+-        stage: 'Pilote en cours de validation',
+-        timestamp: '2026-11-10T16:00:00.000Z',
+-      },
+-    },
+   })
+   getHealth() {
+     return this.appService.getHealth();
+diff --git a/backend/src/app.module.ts b/backend/src/app.module.ts
+index 06b1ed9..8982346 100644
+--- a/backend/src/app.module.ts
++++ b/backend/src/app.module.ts
+@@ -1,16 +1,91 @@
+ import { Module } from '@nestjs/common';
+-import { ConfigModule } from '@nestjs/config';
++import { ConfigModule, ConfigService } from '@nestjs/config';
++import { APP_GUARD } from '@nestjs/core';
++import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
++import { randomUUID } from 'crypto';
++import { LoggerModule } from 'nestjs-pino';
+ import { AppController } from './app.controller';
+ import { AppService } from './app.service';
++import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
++import { RolesGuard } from './common/guards/roles.guard';
++import { ScopeModule } from './common/guards/scope.module';
++import { StrongAuthGuard } from './common/guards/strong-auth.guard';
++import { I18nModule } from './common/i18n/i18n.module';
++import { buildAppConfiguration } from './config/configuration';
++import { EnvConfig, validateEnv } from './config/env.validation';
++import { AuditModule } from './modules/audit/audit.module';
++import { AuthModule } from './modules/auth/auth.module';
++import { PrismaModule } from './prisma/prisma.module';
+ 
+ @Module({
+   imports: [
+     ConfigModule.forRoot({
+       isGlobal: true,
+       envFilePath: ['.env', '.env.local'],
++      validate: (config) => {
++        const validated: EnvConfig = validateEnv(config);
++        return {
++          ...validated,
++          appConfig: buildAppConfiguration(validated),
++        };
++      },
+     }),
++    LoggerModule.forRootAsync({
++      inject: [ConfigService],
++      useFactory: (configService: ConfigService) => ({
++        pinoHttp: {
++          level: configService.get<string>('LOG_LEVEL', 'info'),
++          genReqId: (req) => (req.headers['x-request-id'] as string | undefined) || randomUUID(),
++          redact: {
++            paths: [
++              'req.headers.authorization',
++              'req.headers.cookie',
++              'req.body.password',
++              'req.body.phone',
++              'req.body.code',
++              'req.body.refreshToken',
++              'req.body.mfaToken',
++              'res.headers["set-cookie"]',
++            ],
++            censor: '[REDACTED]',
++          },
++          customProps: () => ({
++            service: 'aquasafe-api',
++          }),
++        },
++      }),
++    }),
++    ThrottlerModule.forRoot([
++      {
++        ttl: 60_000,
++        limit: 120,
++      },
++    ]),
++    PrismaModule,
++    I18nModule,
++    ScopeModule,
++    AuditModule,
++    AuthModule,
+   ],
+   controllers: [AppController],
+-  providers: [AppService],
++  providers: [
++    AppService,
++    {
++      provide: APP_GUARD,
++      useClass: ThrottlerGuard,
++    },
++    {
++      provide: APP_GUARD,
++      useClass: JwtAuthGuard,
++    },
++    {
++      provide: APP_GUARD,
++      useClass: RolesGuard,
++    },
++    {
++      provide: APP_GUARD,
++      useClass: StrongAuthGuard,
++    },
++  ],
+ })
+ export class AppModule {}
+diff --git a/backend/src/common/decorators/audited.decorator.ts b/backend/src/common/decorators/audited.decorator.ts
+new file mode 100644
+index 0000000..1b393e8
+--- /dev/null
++++ b/backend/src/common/decorators/audited.decorator.ts
+@@ -0,0 +1,16 @@
++import { SetMetadata } from '@nestjs/common';
++
++export const AUDITED_KEY = 'auditedMetadata';
++
++export interface AuditedOptions {
++  action: string;
++  entityType: string;
++  entityIdParam?: string;
++}
++
++export const Audited = (action: string, entityType: string, entityIdParam = 'id') =>
++  SetMetadata(AUDITED_KEY, {
++    action,
++    entityType,
++    entityIdParam,
++  } satisfies AuditedOptions);
+diff --git a/backend/src/common/decorators/current-user.decorator.ts b/backend/src/common/decorators/current-user.decorator.ts
+new file mode 100644
+index 0000000..e3fc6a1
+--- /dev/null
++++ b/backend/src/common/decorators/current-user.decorator.ts
+@@ -0,0 +1,13 @@
++import { createParamDecorator, ExecutionContext } from '@nestjs/common';
++import { AuthUser } from '../types/auth-user.type';
++
++export const CurrentUser = createParamDecorator(
++  (data: keyof AuthUser | undefined, ctx: ExecutionContext) => {
++    const request = ctx.switchToHttp().getRequest<{ user?: AuthUser }>();
++    const user = request.user;
++    if (!user) {
++      return undefined;
++    }
++    return data ? user[data] : user;
++  },
++);
+diff --git a/backend/src/common/decorators/public.decorator.ts b/backend/src/common/decorators/public.decorator.ts
+new file mode 100644
+index 0000000..b3845e1
+--- /dev/null
++++ b/backend/src/common/decorators/public.decorator.ts
+@@ -0,0 +1,4 @@
++import { SetMetadata } from '@nestjs/common';
++
++export const IS_PUBLIC_KEY = 'isPublic';
++export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+diff --git a/backend/src/common/decorators/roles.decorator.ts b/backend/src/common/decorators/roles.decorator.ts
+new file mode 100644
+index 0000000..5409d9a
+--- /dev/null
++++ b/backend/src/common/decorators/roles.decorator.ts
+@@ -0,0 +1,5 @@
++import { SetMetadata } from '@nestjs/common';
++import { Role } from '@aquasafe/shared';
++
++export const ROLES_KEY = 'roles';
++export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
+diff --git a/backend/src/common/decorators/strong-auth.decorator.ts b/backend/src/common/decorators/strong-auth.decorator.ts
+new file mode 100644
+index 0000000..23ce93f
+--- /dev/null
++++ b/backend/src/common/decorators/strong-auth.decorator.ts
+@@ -0,0 +1,4 @@
++import { SetMetadata } from '@nestjs/common';
++
++export const STRONG_AUTH_KEY = 'strongAuth';
++export const StrongAuth = () => SetMetadata(STRONG_AUTH_KEY, true);
+diff --git a/backend/src/common/dto/page-query.dto.ts b/backend/src/common/dto/page-query.dto.ts
+new file mode 100644
+index 0000000..6a5d471
+--- /dev/null
++++ b/backend/src/common/dto/page-query.dto.ts
+@@ -0,0 +1,18 @@
++import { ApiPropertyOptional } from '@nestjs/swagger';
++import { Type } from 'class-transformer';
++import { IsInt, Max, Min } from 'class-validator';
++
++export class PageQueryDto {
++  @ApiPropertyOptional({ default: 1, minimum: 1 })
++  @Type(() => Number)
++  @IsInt()
++  @Min(1)
++  page = 1;
++
++  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })
++  @Type(() => Number)
++  @IsInt()
++  @Min(1)
++  @Max(100)
++  limit = 20;
++}
+diff --git a/backend/src/common/filters/problem-details.filter.ts b/backend/src/common/filters/problem-details.filter.ts
+new file mode 100644
+index 0000000..c48b2a5
+--- /dev/null
++++ b/backend/src/common/filters/problem-details.filter.ts
+@@ -0,0 +1,125 @@
++import {
++  ArgumentsHost,
++  Catch,
++  ExceptionFilter,
++  HttpException,
++  HttpStatus,
++  Logger,
++} from '@nestjs/common';
++import { Request, Response } from 'express';
++import { randomUUID } from 'crypto';
++import { I18nService } from '../i18n/i18n.service';
++
++export interface ProblemFieldError {
++  field: string;
++  message: string;
++}
++
++export interface ProblemDetailsBody {
++  type: string;
++  title: string;
++  status: number;
++  code: string;
++  detail: string;
++  errors?: ProblemFieldError[];
++  traceId: string;
++}
++
++@Catch()
++export class ProblemDetailsFilter implements ExceptionFilter {
++  private readonly logger = new Logger(ProblemDetailsFilter.name);
++
++  constructor(private readonly i18n: I18nService) {}
++
++  catch(exception: unknown, host: ArgumentsHost): void {
++    const ctx = host.switchToHttp();
++    const response = ctx.getResponse<Response>();
++    const request = ctx.getRequest<Request & { id?: string }>();
++
++    const traceId =
++      (typeof request.id === 'string' && request.id) ||
++      (request.headers['x-request-id'] as string | undefined) ||
++      randomUUID();
++    const locale = this.i18n.resolveLocale(request.headers['accept-language']);
++
++    let status = HttpStatus.INTERNAL_SERVER_ERROR;
++    let code = 'INTERNAL_ERROR';
++    let detail = this.i18n.t('common.internal_error', locale);
++    let title = 'Internal Server Error';
++    let errors: ProblemFieldError[] | undefined;
++
++    if (exception instanceof HttpException) {
++      status = exception.getStatus();
++      const payload = exception.getResponse();
++      title = HttpStatus[status] ?? 'Error';
++
++      if (typeof payload === 'string') {
++        detail = payload;
++        code = this.defaultCodeForStatus(status);
++      } else if (payload && typeof payload === 'object') {
++        const obj = payload as Record<string, unknown>;
++        code = typeof obj.code === 'string' ? obj.code : this.defaultCodeForStatus(status);
++
++        if (Array.isArray(obj.message)) {
++          code = 'VALIDATION_ERROR';
++          detail = this.i18n.t('common.validation_failed', locale);
++          errors = obj.message.map((msg) => ({
++            field: this.extractField(String(msg)),
++            message: String(msg),
++          }));
++        } else if (typeof obj.detail === 'string') {
++          detail = obj.detail;
++        } else if (typeof obj.message === 'string') {
++          detail = this.i18n.t(`errors.${code}`, locale, obj.message);
++        }
++      }
++    } else if (exception instanceof Error) {
++      this.logger.error(
++        `Unhandled exception [traceId=${traceId}]: ${exception.message}`,
++        exception.stack,
++      );
++    } else {
++      this.logger.error(`Unhandled unknown exception [traceId=${traceId}]`);
++    }
++
++    const body: ProblemDetailsBody = {
++      type: `https://api.aquasafe.cm/errors/${code}`,
++      title,
++      status,
++      code,
++      detail,
++      ...(errors ? { errors } : {}),
++      traceId,
++    };
++
++    response.status(status).setHeader('Content-Type', 'application/problem+json').json(body);
++  }
++
++  private defaultCodeForStatus(status: number): string {
++    switch (status) {
++      case HttpStatus.BAD_REQUEST:
++        return 'BAD_REQUEST';
++      case HttpStatus.UNAUTHORIZED:
++        return 'UNAUTHORIZED';
++      case HttpStatus.FORBIDDEN:
++        return 'FORBIDDEN';
++      case HttpStatus.NOT_FOUND:
++        return 'NOT_FOUND';
++      case HttpStatus.CONFLICT:
++        return 'CONFLICT';
++      case HttpStatus.UNPROCESSABLE_ENTITY:
++        return 'UNPROCESSABLE_ENTITY';
++      case HttpStatus.TOO_MANY_REQUESTS:
++        return 'TOO_MANY_REQUESTS';
++      case HttpStatus.SERVICE_UNAVAILABLE:
++        return 'SERVICE_UNAVAILABLE';
++      default:
++        return 'HTTP_ERROR';
++    }
++  }
++
++  private extractField(message: string): string {
++    const firstWord = message.trim().split(/\s+/)[0];
++    return firstWord ? firstWord.replace(/[^a-zA-Z0-9_.]/g, '') : 'body';
++  }
++}
+diff --git a/backend/src/common/guards/jwt-auth.guard.ts b/backend/src/common/guards/jwt-auth.guard.ts
+new file mode 100644
+index 0000000..8dd1425
+--- /dev/null
++++ b/backend/src/common/guards/jwt-auth.guard.ts
+@@ -0,0 +1,42 @@
++import { ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
++import { Reflector } from '@nestjs/core';
++import { AuthGuard } from '@nestjs/passport';
++import { Observable } from 'rxjs';
++import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
++
++@Injectable()
++export class JwtAuthGuard extends AuthGuard('jwt') {
++  constructor(private readonly reflector: Reflector) {
++    super();
++  }
++
++  canActivate(context: ExecutionContext): boolean | Promise<boolean> | Observable<boolean> {
++    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
++      context.getHandler(),
++      context.getClass(),
++    ]);
++    if (isPublic) {
++      return true;
++    }
++    return super.canActivate(context);
++  }
++
++  handleRequest<TUser = unknown>(err: unknown, user: TUser): TUser {
++    if (err) {
++      if (err instanceof UnauthorizedException) {
++        throw err;
++      }
++      throw new UnauthorizedException({
++        code: 'UNAUTHORIZED',
++        message: 'Invalid or expired access token',
++      });
++    }
++    if (!user) {
++      throw new UnauthorizedException({
++        code: 'UNAUTHORIZED',
++        message: 'Missing or invalid bearer token',
++      });
++    }
++    return user;
++  }
++}
+diff --git a/backend/src/common/guards/jwt.strategy.spec.ts b/backend/src/common/guards/jwt.strategy.spec.ts
+new file mode 100644
+index 0000000..d0cb111
+--- /dev/null
++++ b/backend/src/common/guards/jwt.strategy.spec.ts
+@@ -0,0 +1,73 @@
++import { UnauthorizedException } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import { Role } from '@aquasafe/shared';
++import { UserStatus } from '@prisma/client';
++import { PrismaService } from '../../prisma/prisma.service';
++import { JwtStrategy } from './jwt.strategy';
++
++describe('JwtStrategy (Passport JWT)', () => {
++  const configService = {
++    getOrThrow: jest.fn().mockReturnValue('test-jwt-secret-at-least-32-characters-long'),
++  } as unknown as ConfigService;
++
++  it('rejects non-access tokens (e.g. mfa token)', async () => {
++    const prisma = { user: { findUnique: jest.fn() } } as unknown as PrismaService;
++    const strategy = new JwtStrategy(configService, prisma);
++
++    await expect(strategy.validate({ sub: 'u-1', role: Role.MINEE, type: 'mfa' })).rejects.toThrow(
++      UnauthorizedException,
++    );
++  });
++
++  it('rejects disabled or locked users', async () => {
++    const prisma = {
++      user: {
++        findUnique: jest.fn().mockResolvedValue({
++          id: 'u-1',
++          role: Role.MINEE,
++          status: UserStatus.LOCKED,
++          lockedUntil: null,
++          communeScopes: [],
++        }),
++      },
++    } as unknown as PrismaService;
++    const strategy = new JwtStrategy(configService, prisma);
++
++    await expect(
++      strategy.validate({ sub: 'u-1', role: Role.MINEE, type: 'access' }),
++    ).rejects.toThrow(UnauthorizedException);
++  });
++
++  it('hydrates AuthUser with merged commune scopes', async () => {
++    const prisma = {
++      user: {
++        findUnique: jest.fn().mockResolvedValue({
++          id: 'agent-1',
++          role: Role.AGENT_COMMUNAL,
++          status: UserStatus.ACTIVE,
++          fullName: 'Agent Yaoundé',
++          phone: '+237670000002',
++          email: 'agent@aquasafe.cm',
++          locale: 'fr',
++          communeId: 10,
++          laboratoireId: null,
++          organisationId: null,
++          habilitationUntil: null,
++          mfaEnabled: false,
++          lockedUntil: null,
++          communeScopes: [{ communeId: 10 }, { communeId: 11 }],
++        }),
++      },
++    } as unknown as PrismaService;
++    const strategy = new JwtStrategy(configService, prisma);
++
++    const authUser = await strategy.validate({
++      sub: 'agent-1',
++      role: Role.AGENT_COMMUNAL,
++      type: 'access',
++    });
++
++    expect(authUser.communeScopeIds).toEqual([10, 11]);
++    expect(authUser.role).toBe(Role.AGENT_COMMUNAL);
++  });
++});
+diff --git a/backend/src/common/guards/jwt.strategy.ts b/backend/src/common/guards/jwt.strategy.ts
+new file mode 100644
+index 0000000..74afbac
+--- /dev/null
++++ b/backend/src/common/guards/jwt.strategy.ts
+@@ -0,0 +1,69 @@
++import { Injectable, UnauthorizedException } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import { PassportStrategy } from '@nestjs/passport';
++import { Role as SharedRole } from '@aquasafe/shared';
++import { UserStatus } from '@prisma/client';
++import { ExtractJwt, Strategy } from 'passport-jwt';
++import { PrismaService } from '../../prisma/prisma.service';
++import { AuthUser, JwtPayload } from '../types/auth-user.type';
++
++@Injectable()
++export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
++  constructor(
++    configService: ConfigService,
++    private readonly prisma: PrismaService,
++  ) {
++    super({
++      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
++      ignoreExpiration: false,
++      secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
++    });
++  }
++
++  async validate(payload: JwtPayload): Promise<AuthUser> {
++    if (!payload || payload.type !== 'access' || !payload.sub) {
++      throw new UnauthorizedException({
++        code: 'UNAUTHORIZED',
++        message: 'Invalid token type',
++      });
++    }
++
++    const user = await this.prisma.user.findUnique({
++      where: { id: payload.sub },
++      include: { communeScopes: { select: { communeId: true } } },
++    });
++
++    if (
++      !user ||
++      user.status === UserStatus.DISABLED ||
++      user.status === UserStatus.LOCKED ||
++      (user.lockedUntil && user.lockedUntil > new Date())
++    ) {
++      throw new UnauthorizedException({
++        code: 'UNAUTHORIZED',
++        message: 'User account inactive or locked',
++      });
++    }
++
++    const communeScopeIds = new Set<number>(user.communeScopes.map((s) => s.communeId));
++    if (user.communeId) {
++      communeScopeIds.add(user.communeId);
++    }
++
++    return {
++      id: user.id,
++      role: user.role as unknown as SharedRole,
++      fullName: user.fullName,
++      phone: user.phone,
++      email: user.email,
++      locale: user.locale,
++      communeId: user.communeId,
++      communeScopeIds: Array.from(communeScopeIds),
++      laboratoireId: user.laboratoireId,
++      organisationId: user.organisationId,
++      habilitationUntil: user.habilitationUntil ? user.habilitationUntil.toISOString() : null,
++      mfaEnabled: user.mfaEnabled,
++      mfaVerifiedAt: payload.mfaVerifiedAt ?? null,
++    };
++  }
++}
+diff --git a/backend/src/common/guards/rbac-scope.spec.ts b/backend/src/common/guards/rbac-scope.spec.ts
+new file mode 100644
+index 0000000..bc0c5b5
+--- /dev/null
++++ b/backend/src/common/guards/rbac-scope.spec.ts
+@@ -0,0 +1,100 @@
++import { ExecutionContext, ForbiddenException } from '@nestjs/common';
++import { Reflector } from '@nestjs/core';
++import { Role } from '@aquasafe/shared';
++import { AuthUser } from '../types/auth-user.type';
++import { RolesGuard } from './roles.guard';
++import { ScopePolicyService } from './scope-policy.service';
++import { StrongAuthGuard } from './strong-auth.guard';
++
++function makeUser(overrides: Partial<AuthUser>): AuthUser {
++  return {
++    id: 'user-1',
++    role: Role.PROPRIETAIRE,
++    fullName: 'Test User',
++    phone: '+237670000001',
++    email: null,
++    locale: 'fr',
++    communeId: null,
++    communeScopeIds: [],
++    laboratoireId: null,
++    organisationId: null,
++    habilitationUntil: null,
++    mfaEnabled: false,
++    mfaVerifiedAt: null,
++    ...overrides,
++  };
++}
++
++describe('RBAC Matrix & Scope Isolation (auth-base)', () => {
++  const scopePolicy = new ScopePolicyService();
++
++  it('prevents cross-commune access (Commune A cannot access Commune B)', () => {
++    const agentA = makeUser({
++      id: 'agent-a',
++      role: Role.AGENT_COMMUNAL,
++      communeId: 10,
++      communeScopeIds: [10],
++    });
++
++    expect(() => scopePolicy.assertCanAccessCommune(agentA, 10)).not.toThrow();
++    expect(() => scopePolicy.assertCanAccessCommune(agentA, 20)).toThrow(ForbiddenException);
++  });
++
++  it('enforces @Roles() and rejects ADMIN from MINEE-only routes', () => {
++    const reflector = {
++      getAllAndOverride: jest.fn().mockReturnValueOnce(false).mockReturnValueOnce([Role.MINEE]),
++    } as unknown as Reflector;
++    const guard = new RolesGuard(reflector);
++
++    const ctx = {
++      getHandler: () => ({}),
++      getClass: () => ({}),
++      switchToHttp: () => ({
++        getRequest: () => ({
++          user: makeUser({ role: Role.ADMIN, mfaEnabled: true }),
++        }),
++      }),
++    } as unknown as ExecutionContext;
++
++    expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
++  });
++
++  it('enforces @StrongAuth() requiring TOTP verification within 10 minutes', () => {
++    const reflector = {
++      getAllAndOverride: jest.fn().mockReturnValue(true),
++    } as unknown as Reflector;
++    const guard = new StrongAuthGuard(reflector);
++
++    const staleCtx = {
++      getHandler: () => ({}),
++      getClass: () => ({}),
++      switchToHttp: () => ({
++        getRequest: () => ({
++          user: makeUser({
++            role: Role.MINEE,
++            mfaEnabled: true,
++            mfaVerifiedAt: Date.now() - 11 * 60 * 1000,
++          }),
++        }),
++      }),
++    } as unknown as ExecutionContext;
++
++    expect(() => guard.canActivate(staleCtx)).toThrow(ForbiddenException);
++
++    const freshCtx = {
++      getHandler: () => ({}),
++      getClass: () => ({}),
++      switchToHttp: () => ({
++        getRequest: () => ({
++          user: makeUser({
++            role: Role.MINEE,
++            mfaEnabled: true,
++            mfaVerifiedAt: Date.now() - 2 * 60 * 1000,
++          }),
++        }),
++      }),
++    } as unknown as ExecutionContext;
++
++    expect(guard.canActivate(freshCtx)).toBe(true);
++  });
++});
+diff --git a/backend/src/common/guards/roles.guard.ts b/backend/src/common/guards/roles.guard.ts
+new file mode 100644
+index 0000000..c8abefd
+--- /dev/null
++++ b/backend/src/common/guards/roles.guard.ts
+@@ -0,0 +1,40 @@
++import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
++import { Reflector } from '@nestjs/core';
++import { Role } from '@aquasafe/shared';
++import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
++import { ROLES_KEY } from '../decorators/roles.decorator';
++import { AuthUser } from '../types/auth-user.type';
++
++@Injectable()
++export class RolesGuard implements CanActivate {
++  constructor(private readonly reflector: Reflector) {}
++
++  canActivate(context: ExecutionContext): boolean {
++    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
++      context.getHandler(),
++      context.getClass(),
++    ]);
++    if (isPublic) {
++      return true;
++    }
++
++    const requiredRoles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [
++      context.getHandler(),
++      context.getClass(),
++    ]);
++    if (!requiredRoles || requiredRoles.length === 0) {
++      return true;
++    }
++
++    const request = context.switchToHttp().getRequest<{ user?: AuthUser }>();
++    const user = request.user;
++    if (!user || !requiredRoles.includes(user.role)) {
++      throw new ForbiddenException({
++        code: 'FORBIDDEN',
++        message: 'Insufficient role permissions',
++      });
++    }
++
++    return true;
++  }
++}
+diff --git a/backend/src/common/guards/scope-policy.service.ts b/backend/src/common/guards/scope-policy.service.ts
+new file mode 100644
+index 0000000..4820be0
+--- /dev/null
++++ b/backend/src/common/guards/scope-policy.service.ts
+@@ -0,0 +1,52 @@
++import { ForbiddenException, Injectable } from '@nestjs/common';
++import { Role } from '@aquasafe/shared';
++import { AuthUser } from '../types/auth-user.type';
++
++@Injectable()
++export class ScopePolicyService {
++  assertCanAccessCommune(user: AuthUser, communeId: number | null): void {
++    if (user.role === Role.MINEE || user.role === Role.ADMIN) {
++      return;
++    }
++    if (communeId !== null && this.hasCommune(user, communeId)) {
++      return;
++    }
++    this.deny();
++  }
++
++  assertCanAccessLabo(user: AuthUser, laboratoireId: string | null): void {
++    if (user.role === Role.MINEE || user.role === Role.ADMIN) {
++      return;
++    }
++    if (
++      user.role === Role.LABORATOIRE &&
++      user.laboratoireId &&
++      laboratoireId === user.laboratoireId
++    ) {
++      return;
++    }
++    this.deny();
++  }
++
++  assertSelfOrAdmin(user: AuthUser, targetUserId: string): void {
++    if (user.role === Role.ADMIN || user.id === targetUserId) {
++      return;
++    }
++    this.deny();
++  }
++
++  hasCommune(user: AuthUser, communeId: number): boolean {
++    return user.communeScopeIds.includes(communeId);
++  }
++
++  communeIdsOrNone(user: AuthUser): number[] {
++    return user.communeScopeIds.length > 0 ? user.communeScopeIds : [-1];
++  }
++
++  deny(): never {
++    throw new ForbiddenException({
++      code: 'FORBIDDEN_SCOPE',
++      message: 'Resource outside authorized scope',
++    });
++  }
++}
+diff --git a/backend/src/common/guards/scope.module.ts b/backend/src/common/guards/scope.module.ts
+new file mode 100644
+index 0000000..5a0f479
+--- /dev/null
++++ b/backend/src/common/guards/scope.module.ts
+@@ -0,0 +1,9 @@
++import { Global, Module } from '@nestjs/common';
++import { ScopePolicyService } from './scope-policy.service';
++
++@Global()
++@Module({
++  providers: [ScopePolicyService],
++  exports: [ScopePolicyService],
++})
++export class ScopeModule {}
+diff --git a/backend/src/common/guards/strong-auth.guard.ts b/backend/src/common/guards/strong-auth.guard.ts
+new file mode 100644
+index 0000000..4650544
+--- /dev/null
++++ b/backend/src/common/guards/strong-auth.guard.ts
+@@ -0,0 +1,40 @@
++import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
++import { Reflector } from '@nestjs/core';
++import { STRONG_AUTH_KEY } from '../decorators/strong-auth.decorator';
++import { AuthUser } from '../types/auth-user.type';
++
++const STRONG_AUTH_MAX_AGE_MS = 10 * 60 * 1000;
++
++@Injectable()
++export class StrongAuthGuard implements CanActivate {
++  constructor(private readonly reflector: Reflector) {}
++
++  canActivate(context: ExecutionContext): boolean {
++    const requiresStrongAuth = this.reflector.getAllAndOverride<boolean>(STRONG_AUTH_KEY, [
++      context.getHandler(),
++      context.getClass(),
++    ]);
++    if (!requiresStrongAuth) {
++      return true;
++    }
++
++    const request = context.switchToHttp().getRequest<{ user?: AuthUser }>();
++    const user = request.user;
++    if (!user || !user.mfaEnabled || !user.mfaVerifiedAt) {
++      throw new ForbiddenException({
++        code: 'STRONG_AUTH_REQUIRED',
++        message: 'Recent TOTP verification is required',
++      });
++    }
++
++    const ageMs = Date.now() - user.mfaVerifiedAt;
++    if (ageMs < 0 || ageMs > STRONG_AUTH_MAX_AGE_MS) {
++      throw new ForbiddenException({
++        code: 'STRONG_AUTH_REQUIRED',
++        message: 'TOTP verification expired (> 10 minutes)',
++      });
++    }
++
++    return true;
++  }
++}
+diff --git a/backend/src/common/i18n/en.json b/backend/src/common/i18n/en.json
+new file mode 100644
+index 0000000..baab048
+--- /dev/null
++++ b/backend/src/common/i18n/en.json
+@@ -0,0 +1,63 @@
++{
++  "pilot": {
++    "banner": "Pilot under validation"
++  },
++  "common": {
++    "validation_failed": "Submitted data is invalid.",
++    "internal_error": "An internal error occurred.",
++    "not_found": "Resource not found.",
++    "forbidden": "Access denied for this scope.",
++    "unauthorized": "Authentication required.",
++    "too_many_requests": "Too many requests. Please try again later.",
++    "conflict": "Conflict with current resource state."
++  },
++  "health": {
++    "degraded": "One or more critical services are unavailable."
++  },
++  "guidance": {
++    "VERIFY_ACTIVE": "This certificate of conformity is active. Verify that the water point name and plaque number match.",
++    "VERIFY_SUSPENDED": "This certificate of conformity is temporarily suspended. Do not drink this water without treatment.",
++    "VERIFY_EXPIRED": "This certificate of conformity has expired. A new quality inspection is required.",
++    "VERIFY_WITHDRAWN": "This certificate of conformity has been permanently withdrawn. Do not consume this water.",
++    "VERIFY_UNKNOWN": "This QR code is unknown in the AquaSafe registry. You may submit a report."
++  },
++  "errors": {
++    "VALIDATION_ERROR": "Field validation error.",
++    "INVALID_CREDENTIALS": "Invalid identifier or password.",
++    "ACCOUNT_LOCKED": "Account temporarily locked after repeated failures.",
++    "MFA_REQUIRED": "Two-factor authentication (2FA) verification is required.",
++    "MFA_INVALID": "Invalid 2FA code or MFA token.",
++    "MFA_ALREADY_ENABLED": "Two-factor authentication is already enabled.",
++    "MFA_NOT_ENROLLED": "TOTP enrollment must be initialized first.",
++    "OTP_RATE_LIMITED": "SMS code request limit reached for this phone number.",
++    "OTP_INVALID": "Invalid or expired access code.",
++    "OTP_MAX_ATTEMPTS": "Maximum verification attempts reached for this code.",
++    "REFRESH_INVALID": "Invalid or expired refresh token.",
++    "REFRESH_REUSE_DETECTED": "Refresh token reuse detected: token family revoked.",
++    "STRONG_AUTH_REQUIRED": "A recent 2FA verification (< 10 min) is required for this action.",
++    "FORBIDDEN_SCOPE": "Resource outside your authorized scope.",
++    "OUVRAGE_DUPLICATE": "A similar water point already exists nearby or with this identifier.",
++    "INVALID_FILE_TYPE": "Actual file MIME type is not allowed.",
++    "FILE_TOO_LARGE": "File size exceeds maximum allowed limit.",
++    "DEMANDE_ACTIVE_EXISTS": "An active request already exists for this water point.",
++    "INVALID_TRANSITION": "State transition is not allowed.",
++    "GRID_INACTIVE": "No active tariff grid is available.",
++    "LABO_REQUIRED": "A referenced laboratory must be selected.",
++    "CONTRE_ANALYSE_SAME_LAB": "Counter-analysis must be performed by a different laboratory.",
++    "CONTRE_ANALYSE_DENIED": "Conditions for opening a counter-analysis are not met.",
++    "PAYMENT_DUPLICATE": "This payment reference has already been recorded.",
++    "PAYMENT_EXCEEDS_BALANCE": "Amount exceeds remaining balance due.",
++    "AGENT_NOT_HABILITATED": "Sampling agent accreditation is missing or expired.",
++    "AGENT_OUT_OF_SCOPE": "This municipality is outside your authorized scope.",
++    "NORME_LOCKED": "A published or archived standard cannot be modified.",
++    "NORME_MISSING_VALIDITY": "validityMonths is required to publish a standard.",
++    "NO_ACTIVE_NORME": "No published standard reference is active.",
++    "ANALYSE_LOCKED": "Analysis is locked; submit a reasoned amendment request.",
++    "ANALYSE_INCOMPLETE": "All mandatory parameters must be entered before submission.",
++    "PV_REQUIRED": "Signed analysis report (PV) must be uploaded before submission.",
++    "CERTIFICAT_NOT_CONFORME": "A certificate can only be issued for a compliant analysis.",
++    "CERTIFICAT_LIVE_EXISTS": "A live certificate already exists for this water point.",
++    "SIGNALEMENT_RATE_LIMITED": "Too many reports submitted from this address.",
++    "SUBVENTION_INSUFFICIENT_ENVELOPPE": "Insufficient balance in the selected subsidy envelope."
++  }
++}
+diff --git a/backend/src/common/i18n/fr.json b/backend/src/common/i18n/fr.json
+new file mode 100644
+index 0000000..13477a9
+--- /dev/null
++++ b/backend/src/common/i18n/fr.json
+@@ -0,0 +1,63 @@
++{
++  "pilot": {
++    "banner": "Pilote en cours de validation"
++  },
++  "common": {
++    "validation_failed": "Les données soumises sont invalides.",
++    "internal_error": "Une erreur interne est survenue.",
++    "not_found": "Ressource introuvable.",
++    "forbidden": "Accès refusé pour ce périmètre.",
++    "unauthorized": "Authentification requise.",
++    "too_many_requests": "Trop de requêtes. Veuillez réessayer plus tard.",
++    "conflict": "Conflit avec l'état actuel de la ressource."
++  },
++  "health": {
++    "degraded": "Un ou plusieurs services critiques sont indisponibles."
++  },
++  "guidance": {
++    "VERIFY_ACTIVE": "Ce certificat de conformité est actif. Vérifiez que le nom et le numéro de plaque correspondent à l'ouvrage.",
++    "VERIFY_SUSPENDED": "Ce certificat de conformité est temporairement suspendu. Abstenez-vous de consommer cette eau sans traitement.",
++    "VERIFY_EXPIRED": "Ce certificat de conformité est expiré. Un nouveau contrôle qualité est requis.",
++    "VERIFY_WITHDRAWN": "Ce certificat de conformité a été retiré définitivement. Ne consommez pas cette eau.",
++    "VERIFY_UNKNOWN": "Ce QR code est inconnu dans le registre AquaSafe. Vous pouvez déposer un signalement."
++  },
++  "errors": {
++    "VALIDATION_ERROR": "Erreur de validation des champs.",
++    "INVALID_CREDENTIALS": "Identifiant ou mot de passe invalide.",
++    "ACCOUNT_LOCKED": "Compte temporairement verrouillé suite à plusieurs échecs.",
++    "MFA_REQUIRED": "Validation par second facteur (2FA) requise.",
++    "MFA_INVALID": "Code 2FA ou jeton MFA invalide.",
++    "MFA_ALREADY_ENABLED": "La double authentification est déjà activée.",
++    "MFA_NOT_ENROLLED": "L'enrôlement TOTP doit être initialisé au préalable.",
++    "OTP_RATE_LIMITED": "Limite d'envoi de codes SMS atteinte pour ce numéro.",
++    "OTP_INVALID": "Code d'accès invalide ou expiré.",
++    "OTP_MAX_ATTEMPTS": "Nombre maximal de tentatives atteint pour ce code.",
++    "REFRESH_INVALID": "Jeton de rafraîchissement invalide ou expiré.",
++    "REFRESH_REUSE_DETECTED": "Réutilisation de jeton détectée : session révoquée par sécurité.",
++    "STRONG_AUTH_REQUIRED": "Une vérification 2FA récente (< 10 min) est requise pour cette action.",
++    "FORBIDDEN_SCOPE": "Ressource hors de votre périmètre d'habilitation.",
++    "OUVRAGE_DUPLICATE": "Un ouvrage similaire existe déjà à proximité ou avec cet identifiant.",
++    "INVALID_FILE_TYPE": "Type de fichier réel non autorisé.",
++    "FILE_TOO_LARGE": "La taille du fichier dépasse la limite autorisée.",
++    "DEMANDE_ACTIVE_EXISTS": "Une demande active existe déjà pour cet ouvrage.",
++    "INVALID_TRANSITION": "Transition d'état non autorisée.",
++    "GRID_INACTIVE": "Aucune grille tarifaire active n'est disponible.",
++    "LABO_REQUIRED": "Un laboratoire référencé doit être sélectionné.",
++    "CONTRE_ANALYSE_SAME_LAB": "La contre-analyse doit être confiée à un laboratoire différent.",
++    "CONTRE_ANALYSE_DENIED": "Les conditions d'ouverture d'une contre-analyse ne sont pas réunies.",
++    "PAYMENT_DUPLICATE": "Cette référence de paiement a déjà été enregistrée.",
++    "PAYMENT_EXCEEDS_BALANCE": "Le montant dépasse le solde restant dû.",
++    "AGENT_NOT_HABILITATED": "L'habilitation de l'agent préleveur est expirée ou absente.",
++    "AGENT_OUT_OF_SCOPE": "Cette commune ne fait pas partie de votre zone d'habilitation.",
++    "NORME_LOCKED": "Un référentiel publié ou archivé ne peut plus être modifié.",
++    "NORME_MISSING_VALIDITY": "La durée de validité (validityMonths) est obligatoire pour publier.",
++    "NO_ACTIVE_NORME": "Aucun référentiel de norme publié n'est actif.",
++    "ANALYSE_LOCKED": "Cette analyse est verrouillée ; demandez un amendement motivé.",
++    "ANALYSE_INCOMPLETE": "Tous les paramètres obligatoires doivent être saisis avant soumission.",
++    "PV_REQUIRED": "Le procès-verbal signé doit être téléversé avant la soumission.",
++    "CERTIFICAT_NOT_CONFORME": "Un certificat ne peut être émis que pour une analyse conforme.",
++    "CERTIFICAT_LIVE_EXISTS": "Un certificat vivant existe déjà pour cet ouvrage.",
++    "SIGNALEMENT_RATE_LIMITED": "Trop de signalements envoyés depuis cette adresse.",
++    "SUBVENTION_INSUFFICIENT_ENVELOPPE": "Solde insuffisant sur l'enveloppe de subvention sélectionnée."
++  }
++}
+diff --git a/backend/src/common/i18n/i18n.module.ts b/backend/src/common/i18n/i18n.module.ts
+new file mode 100644
+index 0000000..a7e98e6
+--- /dev/null
++++ b/backend/src/common/i18n/i18n.module.ts
+@@ -0,0 +1,9 @@
++import { Global, Module } from '@nestjs/common';
++import { I18nService } from './i18n.service';
++
++@Global()
++@Module({
++  providers: [I18nService],
++  exports: [I18nService],
++})
++export class I18nModule {}
+diff --git a/backend/src/common/i18n/i18n.service.ts b/backend/src/common/i18n/i18n.service.ts
+new file mode 100644
+index 0000000..768d2d5
+--- /dev/null
++++ b/backend/src/common/i18n/i18n.service.ts
+@@ -0,0 +1,70 @@
++import { Injectable } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import * as fs from 'fs';
++import * as path from 'path';
++
++export type SupportedLocale = 'fr' | 'en';
++
++type Dict = Record<string, unknown>;
++
++@Injectable()
++export class I18nService {
++  private readonly dictionaries: Record<SupportedLocale, Dict>;
++  private readonly defaultLocale: SupportedLocale;
++
++  constructor(configService: ConfigService) {
++    this.defaultLocale = configService.get<SupportedLocale>('DEFAULT_LOCALE', 'fr');
++    this.dictionaries = {
++      fr: this.loadDictionary('fr.json'),
++      en: this.loadDictionary('en.json'),
++    };
++  }
++
++  resolveLocale(acceptLanguage?: string): SupportedLocale {
++    if (!acceptLanguage) {
++      return this.defaultLocale;
++    }
++    const normalized = acceptLanguage.toLowerCase();
++    if (normalized.startsWith('en') || normalized.includes(',en')) {
++      return 'en';
++    }
++    if (normalized.startsWith('fr') || normalized.includes(',fr')) {
++      return 'fr';
++    }
++    return this.defaultLocale;
++  }
++
++  t(key: string, locale?: SupportedLocale, fallback?: string): string {
++    const lang = locale ?? this.defaultLocale;
++    const value =
++      this.lookup(this.dictionaries[lang], key) ??
++      this.lookup(this.dictionaries[this.defaultLocale], key);
++    if (typeof value === 'string') {
++      return value;
++    }
++    return fallback ?? key;
++  }
++
++  private lookup(dict: Dict, key: string): unknown {
++    return key.split('.').reduce<unknown>((acc, segment) => {
++      if (acc && typeof acc === 'object' && segment in acc) {
++        return (acc as Dict)[segment];
++      }
++      return undefined;
++    }, dict);
++  }
++
++  private loadDictionary(filename: string): Dict {
++    const candidates = [
++      path.join(__dirname, filename),
++      path.join(process.cwd(), 'src', 'common', 'i18n', filename),
++    ];
++    for (const filePath of candidates) {
++      if (fs.existsSync(filePath)) {
++        const raw = fs.readFileSync(filePath, 'utf-8');
++        return JSON.parse(raw) as Dict;
++      }
++    }
++    return {};
++  }
++}
+diff --git a/backend/src/common/interceptors/no-store.interceptor.ts b/backend/src/common/interceptors/no-store.interceptor.ts
+new file mode 100644
+index 0000000..dfcb702
+--- /dev/null
++++ b/backend/src/common/interceptors/no-store.interceptor.ts
+@@ -0,0 +1,13 @@
++import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
++import { Response } from 'express';
++import { Observable } from 'rxjs';
++
++@Injectable()
++export class NoStoreInterceptor implements NestInterceptor {
++  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
++    const response = context.switchToHttp().getResponse<Response>();
++    response.setHeader('Cache-Control', 'no-store, max-age=0');
++    response.setHeader('Pragma', 'no-cache');
++    return next.handle();
++  }
++}
+diff --git a/backend/src/common/pagination/paginate.helper.ts b/backend/src/common/pagination/paginate.helper.ts
+new file mode 100644
+index 0000000..d2f80fd
+--- /dev/null
++++ b/backend/src/common/pagination/paginate.helper.ts
+@@ -0,0 +1,44 @@
++import { PageQueryDto } from '../dto/page-query.dto';
++
++export interface PaginationMeta {
++  page: number;
++  limit: number;
++  total: number;
++}
++
++export interface PaginatedResult<T> {
++  data: T[];
++  meta: PaginationMeta;
++}
++
++export function getPaginationParams(query: PageQueryDto): {
++  skip: number;
++  take: number;
++  page: number;
++  limit: number;
++} {
++  const page = Math.max(1, query.page || 1);
++  const limit = Math.min(100, Math.max(1, query.limit || 20));
++  return {
++    skip: (page - 1) * limit,
++    take: limit,
++    page,
++    limit,
++  };
++}
++
++export function paginate<T>(
++  data: T[],
++  total: number,
++  page: number,
++  limit: number,
++): PaginatedResult<T> {
++  return {
++    data,
++    meta: {
++      page,
++      limit,
++      total,
++    },
++  };
++}
+diff --git a/backend/src/common/types/auth-user.type.ts b/backend/src/common/types/auth-user.type.ts
+new file mode 100644
+index 0000000..c2a842a
+--- /dev/null
++++ b/backend/src/common/types/auth-user.type.ts
+@@ -0,0 +1,24 @@
++import { Role } from '@aquasafe/shared';
++
++export interface AuthUser {
++  id: string;
++  role: Role;
++  fullName: string;
++  phone: string;
++  email: string | null;
++  locale: string;
++  communeId: number | null;
++  communeScopeIds: number[];
++  laboratoireId: string | null;
++  organisationId: string | null;
++  habilitationUntil: string | null;
++  mfaEnabled: boolean;
++  mfaVerifiedAt: number | null;
++}
++
++export interface JwtPayload {
++  sub: string;
++  role: Role;
++  mfaVerifiedAt?: number;
++  type: 'access' | 'mfa';
++}
+diff --git a/backend/src/common/utils/crypto.util.ts b/backend/src/common/utils/crypto.util.ts
+new file mode 100644
+index 0000000..defd316
+--- /dev/null
++++ b/backend/src/common/utils/crypto.util.ts
+@@ -0,0 +1,88 @@
++import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'crypto';
++
++const BASE62_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
++
++export function sha256Hex(input: string | Buffer): string {
++  return createHash('sha256').update(input).digest('hex');
++}
++
++export function generateNumericOtp(digits = 6): string {
++  const max = 10 ** digits;
++  return randomInt(0, max).toString().padStart(digits, '0');
++}
++
++export function generateBase62Token(byteLength = 16): string {
++  const bytes = randomBytes(byteLength);
++  let value = BigInt('0x' + bytes.toString('hex'));
++  let result = '';
++  const base = BigInt(62);
++  while (value > 0n) {
++    const rem = Number(value % base);
++    result = BASE62_ALPHABET[rem] + result;
++    value /= base;
++  }
++  while (result.length < 22) {
++    result = BASE62_ALPHABET[randomInt(0, 62)] + result;
++  }
++  return result;
++}
++
++export function generateRandomTrackingNumber(prefix = 'SG'): string {
++  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
++  let code = '';
++  for (let i = 0; i < 6; i++) {
++    code += chars[randomInt(0, chars.length)];
++  }
++  return `${prefix}-${code}`;
++}
++
++export function encryptAes256Gcm(
++  plaintext: string,
++  hexKey: string,
++): { encryptedSecret: string; iv: string; authTag: string } {
++  const key = Buffer.from(hexKey, 'hex');
++  const iv = randomBytes(12);
++  const cipher = createCipheriv('aes-256-gcm', key, iv);
++  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
++  const authTag = cipher.getAuthTag();
++  return {
++    encryptedSecret: encrypted.toString('base64'),
++    iv: iv.toString('base64'),
++    authTag: authTag.toString('base64'),
++  };
++}
++
++export function decryptAes256Gcm(
++  encryptedSecret: string,
++  ivBase64: string,
++  authTagBase64: string,
++  hexKey: string,
++): string {
++  const key = Buffer.from(hexKey, 'hex');
++  const iv = Buffer.from(ivBase64, 'base64');
++  const authTag = Buffer.from(authTagBase64, 'base64');
++  const decipher = createDecipheriv('aes-256-gcm', key, iv);
++  decipher.setAuthTag(authTag);
++  const decrypted = Buffer.concat([
++    decipher.update(Buffer.from(encryptedSecret, 'base64')),
++    decipher.final(),
++  ]);
++  return decrypted.toString('utf8');
++}
++
++export function normalizeCameroonPhone(raw: string): string | null {
++  const cleaned = raw.replace(/[\s\-().]/g, '');
++  if (/^\+2376\d{8}$/.test(cleaned)) {
++    return cleaned;
++  }
++  if (/^2376\d{8}$/.test(cleaned)) {
++    return `+${cleaned}`;
++  }
++  if (/^6\d{8}$/.test(cleaned)) {
++    return `+237${cleaned}`;
++  }
++  if (/^\+[1-9]\d{7,14}$/.test(cleaned)) {
++    return cleaned;
++  }
++  return null;
++}
+diff --git a/backend/src/common/utils/password.util.spec.ts b/backend/src/common/utils/password.util.spec.ts
+new file mode 100644
+index 0000000..ddabad5
+--- /dev/null
++++ b/backend/src/common/utils/password.util.spec.ts
+@@ -0,0 +1,10 @@
++import { hashPassword, verifyPassword } from './password.util';
++
++describe('password.util (Argon2id)', () => {
++  it('hashes and verifies a valid password', async () => {
++    const hash = await hashPassword('AquaSafe#2026!');
++    expect(hash).toMatch(/^\$argon2id\$/);
++    await expect(verifyPassword(hash, 'AquaSafe#2026!')).resolves.toBe(true);
++    await expect(verifyPassword(hash, 'WrongPassword')).resolves.toBe(false);
++  });
++});
+diff --git a/backend/src/common/utils/password.util.ts b/backend/src/common/utils/password.util.ts
+new file mode 100644
+index 0000000..92e6369
+--- /dev/null
++++ b/backend/src/common/utils/password.util.ts
+@@ -0,0 +1,23 @@
++import * as argon2 from 'argon2';
++
++const ARGON2_OPTIONS: argon2.Options & { raw?: false } = {
++  type: argon2.argon2id,
++  memoryCost: 19456,
++  timeCost: 2,
++  parallelism: 1,
++};
++
++export async function hashPassword(plainPassword: string): Promise<string> {
++  return argon2.hash(plainPassword, ARGON2_OPTIONS);
++}
++
++export async function verifyPassword(hash: string, plainPassword: string): Promise<boolean> {
++  if (!hash || !plainPassword) {
++    return false;
++  }
++  try {
++    return await argon2.verify(hash, plainPassword);
++  } catch {
++    return false;
++  }
++}
+diff --git a/backend/src/config/configuration.ts b/backend/src/config/configuration.ts
+new file mode 100644
+index 0000000..2f924c0
+--- /dev/null
++++ b/backend/src/config/configuration.ts
+@@ -0,0 +1,45 @@
++import { EnvConfig } from './env.validation';
++
++export interface AppConfiguration {
++  nodeEnv: EnvConfig['NODE_ENV'];
++  port: number;
++  apiPrefix: string;
++  corsOrigins: string[];
++  logLevel: EnvConfig['LOG_LEVEL'];
++  defaultLocale: EnvConfig['DEFAULT_LOCALE'];
++  databaseUrl: string;
++  publicPortalUrl: string;
++  auth: {
++    jwtSecret: string;
++    jwtExpiresIn: string;
++    jwtRefreshSecret: string;
++    jwtRefreshExpiresIn: string;
++    totpEncryptionKey: string;
++    totpAppName: string;
++    ipHashSalt: string;
++  };
++}
++
++export function buildAppConfiguration(env: EnvConfig): AppConfiguration {
++  return {
++    nodeEnv: env.NODE_ENV,
++    port: env.PORT,
++    apiPrefix: env.API_PREFIX,
++    corsOrigins: env.CORS_ORIGINS.split(',')
++      .map((origin) => origin.trim())
++      .filter(Boolean),
++    logLevel: env.LOG_LEVEL,
++    defaultLocale: env.DEFAULT_LOCALE,
++    databaseUrl: env.DATABASE_URL,
++    publicPortalUrl: env.PUBLIC_PORTAL_URL,
++    auth: {
++      jwtSecret: env.JWT_SECRET,
++      jwtExpiresIn: env.JWT_EXPIRES_IN,
++      jwtRefreshSecret: env.JWT_REFRESH_SECRET,
++      jwtRefreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN,
++      totpEncryptionKey: env.TOTP_ENCRYPTION_KEY,
++      totpAppName: env.TOTP_APP_NAME,
++      ipHashSalt: env.IP_HASH_SALT,
++    },
++  };
++}
+diff --git a/backend/src/config/env.validation.ts b/backend/src/config/env.validation.ts
+new file mode 100644
+index 0000000..0af4ccc
+--- /dev/null
++++ b/backend/src/config/env.validation.ts
+@@ -0,0 +1,43 @@
++import { z } from 'zod';
++
++const envSchema = z.object({
++  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
++  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
++  API_PREFIX: z.string().min(1).default('/api/v1'),
++  CORS_ORIGINS: z.string().default('http://localhost:4200,http://localhost:3000'),
++  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
++  DEFAULT_LOCALE: z.enum(['fr', 'en']).default('fr'),
++
++  DATABASE_URL: z
++    .string()
++    .min(1)
++    .refine(
++      (val) => val.startsWith('postgres://') || val.startsWith('postgresql://'),
++      'DATABASE_URL must be a PostgreSQL connection URI',
++    ),
++
++  JWT_SECRET: z.string().min(32),
++  JWT_EXPIRES_IN: z.string().min(1).default('1h'),
++  JWT_REFRESH_SECRET: z.string().min(32),
++  JWT_REFRESH_EXPIRES_IN: z.string().min(1).default('7d'),
++  IP_HASH_SALT: z.string().min(16).default('dev-ip-hash-salt-change-in-production'),
++
++  TOTP_ENCRYPTION_KEY: z
++    .string()
++    .regex(/^[0-9a-fA-F]{64}$/, 'TOTP_ENCRYPTION_KEY must be a 64-char hex string (32 bytes)'),
++  TOTP_APP_NAME: z.string().min(1).default('AquaSafe Cameroun'),
++  PUBLIC_PORTAL_URL: z.string().url().default('https://aquasafe.cm/v'),
++});
++
++export type EnvConfig = z.infer<typeof envSchema>;
++
++export function validateEnv(config: Record<string, unknown>): EnvConfig {
++  const parsed = envSchema.safeParse(config);
++  if (!parsed.success) {
++    const details = parsed.error.issues
++      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
++      .join('; ');
++    throw new Error(`Invalid environment configuration: ${details}`);
++  }
++  return parsed.data;
++}
+diff --git a/backend/src/main.ts b/backend/src/main.ts
+index 12b5668..fea459a 100644
+--- a/backend/src/main.ts
++++ b/backend/src/main.ts
+@@ -1,43 +1,64 @@
++import { Logger as NestLogger, ValidationPipe } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
+ import { NestFactory } from '@nestjs/core';
+-import { ValidationPipe, Logger } from '@nestjs/common';
+-import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
++import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
++import helmet from 'helmet';
++import { Logger } from 'nestjs-pino';
+ import { AppModule } from './app.module';
++import { ProblemDetailsFilter } from './common/filters/problem-details.filter';
++import { I18nService } from './common/i18n/i18n.service';
+ 
+-async function bootstrap() {
+-  const logger = new Logger('AquaSafeBootstrap');
+-  const app = await NestFactory.create(AppModule);
++async function bootstrap(): Promise<void> {
++  const bootstrapLogger = new NestLogger('AquaSafeBootstrap');
++  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+ 
+-  // Préfixe global pour l'API REST v1 (EN-09)
+-  app.setGlobalPrefix('api/v1');
++  app.useLogger(app.get(Logger));
++
++  const configService = app.get(ConfigService);
++  const rawPrefix = configService.get<string>('API_PREFIX', '/api/v1');
++  const apiPrefix = rawPrefix.replace(/^\/+|\/+$/g, '') || 'api/v1';
++  app.setGlobalPrefix(apiPrefix);
++
++  const corsOrigins = configService
++    .get<string>('CORS_ORIGINS', 'http://localhost:4200,http://localhost:3000')
++    .split(',')
++    .map((origin) => origin.trim())
++    .filter(Boolean);
++
++  app.use(helmet());
++  app.enableCors({
++    origin: corsOrigins,
++    credentials: true,
++    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
++    allowedHeaders: [
++      'Content-Type',
++      'Authorization',
++      'Accept',
++      'Accept-Language',
++      'Idempotency-Key',
++      'X-Request-Id',
++    ],
++  });
+ 
+-  // Validation globale des DTOs avec class-validator
+   app.useGlobalPipes(
+     new ValidationPipe({
+       whitelist: true,
+       forbidNonWhitelisted: true,
+       transform: true,
+       transformOptions: {
+-        enableImplicitConversion: true,
++        enableImplicitConversion: false,
+       },
+     }),
+   );
+ 
+-  // Activation CORS pour le frontend Angular PWA
+-  app.enableCors({
+-    origin: true,
+-    credentials: true,
+-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+-  });
++  const i18nService = app.get(I18nService);
++  app.useGlobalFilters(new ProblemDetailsFilter(i18nService));
+ 
+-  // Documentation interactive OpenAPI / Swagger (EN-09)
+-  const config = new DocumentBuilder()
+-    .setTitle('AquaSafe API — Dispositif National de Traçabilité de la Qualité de l\'Eau')
++  const swaggerConfig = new DocumentBuilder()
++    .setTitle("AquaSafe API — Dispositif National de Traçabilité de la Qualité de l'Eau")
+     .setDescription(
+-      'API REST v1 de la plateforme AquaSafe (MINEE Cameroun / MINERVE Share and Grow). ' +
+-      'Gère l\'authentification multi-profils (9 rôles), le référentiel des ouvrages et l\'import SIE, ' +
+-      'la chaîne de certification et d\'analyse conforme à la norme NC 207, et le registre d\'audit immuable SHA-256.\n\n' +
+-      '*Mention obligatoire d\'étape : Pilote en cours de validation.*',
++      'API REST v1 de la plateforme AquaSafe (MINEE Cameroun / MINERVE Share and Grow).\n\n' +
++        '*Mention obligatoire : Pilote en cours de validation.*',
+     )
+     .setVersion('1.0.0')
+     .addBearerAuth(
+@@ -51,14 +72,11 @@ async function bootstrap() {
+       },
+       'JWT-Auth',
+     )
+-    .addTag('Santé & Système', 'Diagnostic et sondes de disponibilité de l\'API')
+-    .addTag('Authentification', 'Gestion des sessions, RBAC 9 profils et 2FA TOTP')
+-    .addTag('Ouvrages & SIE', 'Gestion des points d\'eau, import SIE et fiches publiques')
+-    .addTag('Certification', 'Cycle de vie des demandes, analyses NC 207 et certificats')
+-    .addTag('Audit & Traçabilité', 'Registre d\'audit cryptographique SHA-256')
++    .addTag('Santé & Système', "Diagnostic et sondes de disponibilité de l'API")
++    .addTag('Auth', 'Authentification, RBAC et 2FA TOTP')
++    .addTag('Admin', "Registre d'audit cryptographique SHA-256")
+     .build();
+-
+-  const document = SwaggerModule.createDocument(app, config);
++  const document = SwaggerModule.createDocument(app, swaggerConfig);
+   SwaggerModule.setup('api/docs', app, document, {
+     swaggerOptions: {
+       persistAuthorization: true,
+@@ -68,10 +86,9 @@ async function bootstrap() {
+     customSiteTitle: 'AquaSafe API Swagger Docs',
+   });
+ 
+-  const port = process.env.PORT || 3000;
++  const port = configService.get<number>('PORT', 3000);
+   await app.listen(port);
+-  logger.log(`🚀 AquaSafe Backend opérationnel sur : http://localhost:${port}/api/v1`);
+-  logger.log(`📚 Documentation Swagger accessible sur : http://localhost:${port}/api/docs`);
++  bootstrapLogger.log(`AquaSafe Backend opérationnel sur : http://localhost:${port}/${apiPrefix}`);
+ }
+ 
+-bootstrap();
++void bootstrap();
+diff --git a/backend/src/modules/audit/audit.controller.ts b/backend/src/modules/audit/audit.controller.ts
+new file mode 100644
+index 0000000..027a404
+--- /dev/null
++++ b/backend/src/modules/audit/audit.controller.ts
+@@ -0,0 +1,66 @@
++import { Controller, Get, Query } from '@nestjs/common';
++import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
++import { Role } from '@aquasafe/shared';
++import { Prisma } from '@prisma/client';
++import { Roles } from '../../common/decorators/roles.decorator';
++import { getPaginationParams, paginate } from '../../common/pagination/paginate.helper';
++import { PrismaService } from '../../prisma/prisma.service';
++import { AuditService } from './audit.service';
++import { AuditQueryDto } from './dto/audit-query.dto';
++
++@ApiTags('Admin')
++@ApiBearerAuth()
++@Controller('audit-logs')
++export class AuditController {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly auditService: AuditService,
++  ) {}
++
++  @Get()
++  @Roles(Role.MINEE, Role.ADMIN)
++  @ApiOperation({ summary: "Journal d'audit (lecture seule)" })
++  async list(@Query() query: AuditQueryDto) {
++    const { skip, take, page, limit } = getPaginationParams(query);
++    const where: Prisma.AuditLogWhereInput = {
++      ...(query.entityType ? { entityType: query.entityType } : {}),
++      ...(query.entityId ? { entityId: query.entityId } : {}),
++      ...(query.actorId ? { actorId: query.actorId } : {}),
++      ...(query.from || query.to
++        ? {
++            ts: {
++              ...(query.from ? { gte: new Date(query.from) } : {}),
++              ...(query.to ? { lte: new Date(query.to) } : {}),
++            },
++          }
++        : {}),
++    };
++
++    const [rows, total] = await Promise.all([
++      this.prisma.auditLog.findMany({
++        where,
++        orderBy: { seq: 'desc' },
++        skip,
++        take,
++      }),
++      this.prisma.auditLog.count({ where }),
++    ]);
++
++    return paginate(
++      rows.map((row) => ({
++        ...row,
++        seq: Number(row.seq),
++      })),
++      total,
++      page,
++      limit,
++    );
++  }
++
++  @Get('verify-chain')
++  @Roles(Role.MINEE, Role.ADMIN)
++  @ApiOperation({ summary: "Vérifie l'intégrité de la chaîne SHA-256" })
++  async verifyChain() {
++    return this.auditService.verifyChain();
++  }
++}
+diff --git a/backend/src/modules/audit/audit.interceptor.ts b/backend/src/modules/audit/audit.interceptor.ts
+new file mode 100644
+index 0000000..390ec73
+--- /dev/null
++++ b/backend/src/modules/audit/audit.interceptor.ts
+@@ -0,0 +1,45 @@
++import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
++import { Reflector } from '@nestjs/core';
++import { Request } from 'express';
++import { Observable, tap } from 'rxjs';
++import { AUDITED_KEY, AuditedOptions } from '../../common/decorators/audited.decorator';
++import { AuthUser } from '../../common/types/auth-user.type';
++import { PrismaService } from '../../prisma/prisma.service';
++import { AuditService } from './audit.service';
++
++@Injectable()
++export class AuditInterceptor implements NestInterceptor {
++  constructor(
++    private readonly reflector: Reflector,
++    private readonly auditService: AuditService,
++    private readonly prisma: PrismaService,
++  ) {}
++
++  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
++    const metadata = this.reflector.getAllAndOverride<AuditedOptions>(AUDITED_KEY, [
++      context.getHandler(),
++      context.getClass(),
++    ]);
++    if (!metadata) {
++      return next.handle();
++    }
++
++    const req = context.switchToHttp().getRequest<Request & { user?: AuthUser }>();
++    const entityId =
++      (metadata.entityIdParam && req.params && req.params[metadata.entityIdParam]) || 'system';
++    const ip = req.ip || null;
++
++    return next.handle().pipe(
++      tap(() => {
++        void this.auditService.log(this.prisma, {
++          actorId: req.user?.id ?? null,
++          actorRole: req.user?.role ?? null,
++          action: metadata.action,
++          entityType: metadata.entityType,
++          entityId: String(entityId),
++          ip,
++        });
++      }),
++    );
++  }
++}
+diff --git a/backend/src/modules/audit/audit.module.ts b/backend/src/modules/audit/audit.module.ts
+new file mode 100644
+index 0000000..e5f61c0
+--- /dev/null
++++ b/backend/src/modules/audit/audit.module.ts
+@@ -0,0 +1,19 @@
++import { Global, Module } from '@nestjs/common';
++import { APP_INTERCEPTOR } from '@nestjs/core';
++import { AuditController } from './audit.controller';
++import { AuditInterceptor } from './audit.interceptor';
++import { AuditService } from './audit.service';
++
++@Global()
++@Module({
++  controllers: [AuditController],
++  providers: [
++    AuditService,
++    {
++      provide: APP_INTERCEPTOR,
++      useClass: AuditInterceptor,
++    },
++  ],
++  exports: [AuditService],
++})
++export class AuditModule {}
+diff --git a/backend/src/modules/audit/audit.service.ts b/backend/src/modules/audit/audit.service.ts
+new file mode 100644
+index 0000000..20a41f8
+--- /dev/null
++++ b/backend/src/modules/audit/audit.service.ts
+@@ -0,0 +1,60 @@
++import { Injectable } from '@nestjs/common';
++import { Role as SharedRole } from '@aquasafe/shared';
++import { Prisma, Role as PrismaRole } from '@prisma/client';
++import { PrismaService } from '../../prisma/prisma.service';
++
++export interface AuditLogInput {
++  actorId: string | null;
++  actorRole: SharedRole | PrismaRole | null;
++  action: string;
++  entityType: string;
++  entityId: string;
++  reason?: string | null;
++  before?: Prisma.InputJsonValue | null;
++  after?: Prisma.InputJsonValue | null;
++  ip?: string | null;
++}
++
++type PrismaTx = Prisma.TransactionClient | PrismaService;
++
++@Injectable()
++export class AuditService {
++  constructor(private readonly prisma: PrismaService) {}
++
++  async log(tx: PrismaTx, input: AuditLogInput): Promise<void> {
++    await tx.auditLog.create({
++      data: {
++        actorId: input.actorId,
++        actorRole: (input.actorRole as PrismaRole | null) ?? null,
++        action: input.action,
++        entityType: input.entityType,
++        entityId: input.entityId,
++        reason: input.reason ?? null,
++        before: input.before === null ? Prisma.DbNull : input.before,
++        after: input.after === null ? Prisma.DbNull : input.after,
++        ip: input.ip ?? null,
++        prevHash: '',
++        hash: '',
++      },
++    });
++  }
++
++  async verifyChain(): Promise<{
++    ok: boolean;
++    checked: number;
++    brokenSeq: number[];
++  }> {
++    const [countRes, brokenRows] = await Promise.all([
++      this.prisma.auditLog.count(),
++      this.prisma.$queryRaw<Array<{ broken_seq: bigint }>>`
++        SELECT broken_seq FROM audit_verify_chain()
++      `,
++    ]);
++    const brokenSeq = brokenRows.map((row) => Number(row.broken_seq));
++    return {
++      ok: brokenSeq.length === 0,
++      checked: countRes,
++      brokenSeq,
++    };
++  }
++}
+diff --git a/backend/src/modules/audit/dto/audit-query.dto.ts b/backend/src/modules/audit/dto/audit-query.dto.ts
+new file mode 100644
+index 0000000..27b1d5d
+--- /dev/null
++++ b/backend/src/modules/audit/dto/audit-query.dto.ts
+@@ -0,0 +1,30 @@
++import { ApiPropertyOptional } from '@nestjs/swagger';
++import { IsDateString, IsOptional, IsString, IsUUID } from 'class-validator';
++import { PageQueryDto } from '../../../common/dto/page-query.dto';
++
++export class AuditQueryDto extends PageQueryDto {
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsString()
++  entityType?: string;
++
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsString()
++  entityId?: string;
++
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsUUID()
++  actorId?: string;
++
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsDateString()
++  from?: string;
++
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsDateString()
++  to?: string;
++}
+diff --git a/backend/src/modules/auth/auth.module.ts b/backend/src/modules/auth/auth.module.ts
+new file mode 100644
+index 0000000..0ad86b4
+--- /dev/null
++++ b/backend/src/modules/auth/auth.module.ts
+@@ -0,0 +1,23 @@
++import { Module } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import { JwtModule } from '@nestjs/jwt';
++import { PassportModule } from '@nestjs/passport';
++import { JwtStrategy } from '../../common/guards/jwt.strategy';
++
++@Module({
++  imports: [
++    PassportModule.register({ defaultStrategy: 'jwt' }),
++    JwtModule.registerAsync({
++      inject: [ConfigService],
++      useFactory: (configService: ConfigService) => ({
++        secret: configService.getOrThrow<string>('JWT_SECRET'),
++        signOptions: {
++          expiresIn: configService.get<string>('JWT_EXPIRES_IN', '1h'),
++        },
++      }),
++    }),
++  ],
++  providers: [JwtStrategy],
++  exports: [PassportModule, JwtModule, JwtStrategy],
++})
++export class AuthModule {}
+diff --git a/backend/src/prisma/prisma.module.ts b/backend/src/prisma/prisma.module.ts
+new file mode 100644
+index 0000000..7207426
+--- /dev/null
++++ b/backend/src/prisma/prisma.module.ts
+@@ -0,0 +1,9 @@
++import { Global, Module } from '@nestjs/common';
++import { PrismaService } from './prisma.service';
++
++@Global()
++@Module({
++  providers: [PrismaService],
++  exports: [PrismaService],
++})
++export class PrismaModule {}
+diff --git a/backend/src/prisma/prisma.service.ts b/backend/src/prisma/prisma.service.ts
+new file mode 100644
+index 0000000..7332071
+--- /dev/null
++++ b/backend/src/prisma/prisma.service.ts
+@@ -0,0 +1,18 @@
++import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
++import { PrismaClient } from '@prisma/client';
++
++@Injectable()
++export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
++  async onModuleInit(): Promise<void> {
++    await this.$connect();
++  }
++
++  async onModuleDestroy(): Promise<void> {
++    await this.$disconnect();
++  }
++
++  async ping(): Promise<boolean> {
++    await this.$queryRaw`SELECT 1`;
++    return true;
++  }
++}
+diff --git a/backend/test/auth-base.e2e-spec.ts b/backend/test/auth-base.e2e-spec.ts
+new file mode 100644
+index 0000000..d1b6e7c
+--- /dev/null
++++ b/backend/test/auth-base.e2e-spec.ts
+@@ -0,0 +1,164 @@
++process.env.NODE_ENV = 'test';
++process.env.PORT = '3000';
++process.env.API_PREFIX = '/api/v1';
++process.env.CORS_ORIGINS = 'http://localhost:4200';
++process.env.LOG_LEVEL = 'silent';
++process.env.DEFAULT_LOCALE = 'fr';
++process.env.DATABASE_URL = 'postgresql://aquasafe:aquasafe@localhost:5432/aquasafe_test';
++process.env.JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
++process.env.JWT_EXPIRES_IN = '1h';
++process.env.JWT_REFRESH_SECRET = 'test-jwt-refresh-secret-at-least-32-chars';
++process.env.JWT_REFRESH_EXPIRES_IN = '7d';
++process.env.IP_HASH_SALT = 'test-ip-hash-salt-min-16';
++process.env.TOTP_ENCRYPTION_KEY =
++  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
++process.env.TOTP_APP_NAME = 'AquaSafe Cameroun';
++process.env.PUBLIC_PORTAL_URL = 'https://aquasafe.cm/v';
++
++import { INestApplication, ValidationPipe } from '@nestjs/common';
++import { JwtService } from '@nestjs/jwt';
++import { Test, TestingModule } from '@nestjs/testing';
++import { Role } from '@aquasafe/shared';
++import { UserStatus } from '@prisma/client';
++import * as request from 'supertest';
++import { AppModule } from '../src/app.module';
++import { ProblemDetailsFilter } from '../src/common/filters/problem-details.filter';
++import { I18nService } from '../src/common/i18n/i18n.service';
++import { PrismaService } from '../src/prisma/prisma.service';
++
++describe('AuthBase & RBAC (e2e)', () => {
++  let app: INestApplication;
++  let jwtService: JwtService;
++
++  const mockUsers: Record<string, unknown> = {
++    'owner-1': {
++      id: 'owner-1',
++      role: Role.PROPRIETAIRE,
++      status: UserStatus.ACTIVE,
++      fullName: 'Proprietaire Test',
++      phone: '+237670000001',
++      email: null,
++      locale: 'fr',
++      communeId: null,
++      laboratoireId: null,
++      organisationId: null,
++      habilitationUntil: null,
++      mfaEnabled: false,
++      lockedUntil: null,
++      communeScopes: [],
++    },
++    'admin-1': {
++      id: 'admin-1',
++      role: Role.ADMIN,
++      status: UserStatus.ACTIVE,
++      fullName: 'Admin Test',
++      phone: '+237670000099',
++      email: 'admin@aquasafe.cm',
++      locale: 'fr',
++      communeId: null,
++      laboratoireId: null,
++      organisationId: null,
++      habilitationUntil: null,
++      mfaEnabled: true,
++      lockedUntil: null,
++      communeScopes: [],
++    },
++  };
++
++  const mockPrismaService = {
++    ping: jest.fn().mockResolvedValue(true),
++    $connect: jest.fn(),
++    $disconnect: jest.fn(),
++    user: {
++      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
++        Promise.resolve(mockUsers[where.id] ?? null),
++      ),
++    },
++    auditLog: {
++      findMany: jest.fn().mockResolvedValue([]),
++      count: jest.fn().mockResolvedValue(0),
++    },
++  };
++
++  beforeAll(async () => {
++    const moduleFixture: TestingModule = await Test.createTestingModule({
++      imports: [AppModule],
++    })
++      .overrideProvider(PrismaService)
++      .useValue(mockPrismaService)
++      .compile();
++
++    app = moduleFixture.createNestApplication();
++    app.setGlobalPrefix('api/v1');
++    app.useGlobalPipes(
++      new ValidationPipe({
++        whitelist: true,
++        forbidNonWhitelisted: true,
++        transform: true,
++      }),
++    );
++    app.useGlobalFilters(new ProblemDetailsFilter(app.get(I18nService)));
++    jwtService = app.get(JwtService);
++    await app.init();
++  });
++
++  afterAll(async () => {
++    if (app) {
++      await app.close();
++    }
++  });
++
++  it('GET /api/v1/health stays public and returns MINE SystemHealthResponse', async () => {
++    const res = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
++    expect(res.body).toMatchObject({
++      status: 'ok',
++      service: 'AquaSafe Backend API',
++      stage: 'Pilote en cours de validation',
++    });
++  });
++
++  it('GET /api/v1/audit-logs rejects anonymous requests with 401 RFC 7807', async () => {
++    const res = await request(app.getHttpServer()).get('/api/v1/audit-logs').expect(401);
++    expect(res.headers['content-type']).toContain('application/problem+json');
++    expect(res.body).toMatchObject({
++      status: 401,
++      code: 'UNAUTHORIZED',
++    });
++  });
++
++  it('GET /api/v1/audit-logs rejects PROPRIETAIRE with 403 FORBIDDEN', async () => {
++    const token = await jwtService.signAsync({
++      sub: 'owner-1',
++      role: Role.PROPRIETAIRE,
++      type: 'access',
++    });
++
++    const res = await request(app.getHttpServer())
++      .get('/api/v1/audit-logs')
++      .set('Authorization', `Bearer ${token}`)
++      .expect(403);
++
++    expect(res.body).toMatchObject({
++      status: 403,
++      code: 'FORBIDDEN',
++    });
++  });
++
++  it('GET /api/v1/audit-logs allows ADMIN via Passport JWT + RolesGuard', async () => {
++    const token = await jwtService.signAsync({
++      sub: 'admin-1',
++      role: Role.ADMIN,
++      type: 'access',
++    });
++
++    const res = await request(app.getHttpServer())
++      .get('/api/v1/audit-logs')
++      .set('Authorization', `Bearer ${token}`)
++      .expect(200);
++
++    expect(res.body).toMatchObject({
++      data: [],
++      meta: { page: 1, limit: 20, total: 0 },
++    });
++  });
++});
+diff --git a/backend/test/jest-e2e.json b/backend/test/jest-e2e.json
+new file mode 100644
+index 0000000..b49d37a
+--- /dev/null
++++ b/backend/test/jest-e2e.json
+@@ -0,0 +1,13 @@
++{
++  "moduleFileExtensions": ["js", "json", "ts"],
++  "rootDir": ".",
++  "testEnvironment": "node",
++  "testRegex": ".e2e-spec.ts$",
++  "transform": {
++    "^.+\\.(t|j)s$": "ts-jest"
++  },
++  "moduleNameMapper": {
++    "^@/(.*)$": "<rootDir>/../src/$1",
++    "^@aquasafe/shared$": "<rootDir>/../../libs/shared/src/index.ts"
++  }
++}
+diff --git a/backend/tsconfig.build.json b/backend/tsconfig.build.json
+index 64f86c6..ca83a6b 100644
+--- a/backend/tsconfig.build.json
++++ b/backend/tsconfig.build.json
+@@ -1,4 +1,4 @@
+ {
+   "extends": "./tsconfig.json",
+-  "exclude": ["node_modules", "test", "dist", "**/*spec.ts"]
++  "exclude": ["node_modules", "test", "dist", "**/*spec.ts", "jest.config.ts"]
+ }
+diff --git a/backend/tsconfig.json b/backend/tsconfig.json
+index 48c3975..98363de 100644
+--- a/backend/tsconfig.json
++++ b/backend/tsconfig.json
+@@ -12,11 +12,11 @@
+     "baseUrl": "./",
+     "incremental": true,
+     "skipLibCheck": true,
+-    "strictNullChecks": false,
++    "strictNullChecks": true,
+     "noImplicitAny": false,
+-    "strictBindCallApply": false,
+-    "forceConsistentCasingInFileNames": false,
+-    "noFallthroughCasesInSwitch": false,
++    "strictBindCallApply": true,
++    "forceConsistentCasingInFileNames": true,
++    "noFallthroughCasesInSwitch": true,
+     "paths": {
+       "@/*": ["src/*"],
+       "@aquasafe/shared": ["../libs/shared/src/index.ts"]
+diff --git a/backend/tsconfig.prod.json b/backend/tsconfig.prod.json
+new file mode 100644
+index 0000000..dfdeac8
+--- /dev/null
++++ b/backend/tsconfig.prod.json
+@@ -0,0 +1,10 @@
++{
++  "extends": "./tsconfig.json",
++  "compilerOptions": {
++    "baseUrl": "./dist",
++    "paths": {
++      "@/*": ["backend/src/*"],
++      "@aquasafe/shared": ["libs/shared/src/index.js"]
++    }
++  }
++}
+diff --git a/libs/shared/src/enums/index.ts b/libs/shared/src/enums/index.ts
+index 565b68d..d35545a 100644
+--- a/libs/shared/src/enums/index.ts
++++ b/libs/shared/src/enums/index.ts
+@@ -1,77 +1,122 @@
+ /**
+  * AquaSafe - Énumérations partagées Frontend / Backend
+- * Conformité : Cahier des charges MOA v1.0 (MINEE Cameroun / MINERVE)
++ * Alignées sur le modèle backend et openapi.yaml (pilote AquaSafe Cameroun)
+  */
+ 
+-/**
+- * 9 Profils d'accès serveur étanches (EF-01)
+- */
+-export enum UserRole {
+-  CITOYEN = 'CITOYEN',
++export enum Role {
+   PROPRIETAIRE = 'PROPRIETAIRE',
+-  PRELEVEUR = 'PRELEVEUR',
++  ENTREPRISE_FORAGE_ONG = 'ENTREPRISE_FORAGE_ONG',
+   AGENT_COMMUNAL = 'AGENT_COMMUNAL',
++  AGENT_PRELEVEUR = 'AGENT_PRELEVEUR',
+   LABORATOIRE = 'LABORATOIRE',
+-  DELEGATION_REGIONALE_MINEE = 'DELEGATION_REGIONALE_MINEE',
+-  DIRECTION_NATIONALE_MINEE = 'DIRECTION_NATIONALE_MINEE',
+-  ADMINISTRATEUR_SYSTEME = 'ADMINISTRATEUR_SYSTEME',
+-  AUDITEUR_EXTERNE = 'AUDITEUR_EXTERNE',
++  ENTREPRISE_TRAITEMENT = 'ENTREPRISE_TRAITEMENT',
++  MINEE = 'MINEE',
++  ADMIN = 'ADMIN',
+ }
+ 
+-/**
+- * 6 états autonomes du certificat officiel (EF-19)
+- */
+-export enum CertificatState {
+-  EMIS = 'EMIS',
+-  ACTIF = 'ACTIF',
+-  SUSPENDU = 'SUSPENDU',
+-  EXPIRE = 'EXPIRE',
+-  RETIRE = 'RETIRE',
+-  REMPLACE = 'REMPLACE',
++export { Role as UserRole };
++
++export enum UserStatus {
++  PENDING = 'PENDING',
++  ACTIVE = 'ACTIVE',
++  LOCKED = 'LOCKED',
++  DISABLED = 'DISABLED',
++}
++
++export enum AuthCodePurpose {
++  LOGIN = 'LOGIN',
++  REGISTER = 'REGISTER',
++  PASSWORD_RESET = 'PASSWORD_RESET',
++  EMAIL_VERIFY = 'EMAIL_VERIFY',
+ }
+ 
+-/**
+- * Types d'ouvrages hydrauliques (EF-04)
+- */
+ export enum OuvrageType {
+   FORAGE = 'FORAGE',
+-  PUITS_MODERNE = 'PUITS_MODERNE',
+-  PUITS_TRADITIONNEL = 'PUITS_TRADITIONNEL',
+-  SOURCE_AMENAGEE = 'SOURCE_AMENAGEE',
+-  BORNE_FONTAINE = 'BORNE_FONTAINE',
++  PUITS_AMENAGE = 'PUITS_AMENAGE',
+ }
+ 
+-/**
+- * Verdict de conformité sanitaire selon la norme NC 207 (EF-14)
+- * ATTENTION : Exclusion légale absolue du terme « garanti potable »
+- */
+-export enum AnalyseVerdict {
+-  CONFORME = 'CONFORME',
++export enum OuvrageUsage {
++  DOMESTIQUE = 'DOMESTIQUE',
++  COMMUNAUTAIRE = 'COMMUNAUTAIRE',
++  COMMERCIAL = 'COMMERCIAL',
++  INSTITUTIONNEL = 'INSTITUTIONNEL',
++}
++
++export enum OuvrageStatus {
++  NON_ENREGISTRE_CERTIF = 'NON_ENREGISTRE_CERTIF',
++  EN_ATTENTE = 'EN_ATTENTE',
++  CERTIFIE = 'CERTIFIE',
+   NON_CONFORME = 'NON_CONFORME',
+-  AVEC_RESERVES = 'AVEC_RESERVES',
++  CERTIF_EXPIREE = 'CERTIF_EXPIREE',
++  HORS_SERVICE = 'HORS_SERVICE',
+ }
+ 
+-/**
+- * Gravité des signalements citoyens (EF-25)
+- */
+-export enum SignalementGravite {
+-  FAIBLE = 'FAIBLE',
+-  MOYENNE = 'MOYENNE',
+-  ELEVEE = 'ELEVEE',
+-  CRITIQUE = 'CRITIQUE',
++export enum DemandeType {
++  INITIALE = 'INITIALE',
++  RENOUVELLEMENT = 'RENOUVELLEMENT',
+ }
+ 
+-/**
+- * Cycle de vie d'une demande de certification (EF-08)
+- */
+-export enum DemandeStatut {
+-  DEPOSEE = 'DEPOSEE',
+-  RECEVABLE = 'RECEVABLE',
+-  AFFECTEE_LABORATOIRE = 'AFFECTEE_LABORATOIRE',
+-  ECHANTILLON_PRELEVE = 'ECHANTILLON_PRELEVE',
+-  ANALYSE_EN_COURS = 'ANALYSE_EN_COURS',
+-  PV_DISPONIBLE = 'PV_DISPONIBLE',
+-  VALIDEE_MINEE = 'VALIDEE_MINEE',
++export enum DemandeStatus {
++  BROUILLON = 'BROUILLON',
++  SOUMISE = 'SOUMISE',
++  VALIDEE_COMMUNE = 'VALIDEE_COMMUNE',
++  EN_ATTENTE_PAIEMENT = 'EN_ATTENTE_PAIEMENT',
++  PRELEVEMENT_PLANIFIE = 'PRELEVEMENT_PLANIFIE',
++  PRELEVE = 'PRELEVE',
++  EN_ANALYSE = 'EN_ANALYSE',
++  ANALYSE_SOUMISE = 'ANALYSE_SOUMISE',
++  EN_VALIDATION_MINEE = 'EN_VALIDATION_MINEE',
++  CERTIFIEE = 'CERTIFIEE',
++  NON_CONFORME = 'NON_CONFORME',
++  EN_CONTRE_ANALYSE = 'EN_CONTRE_ANALYSE',
+   REJETEE = 'REJETEE',
+-  CLOTUREE = 'CLOTUREE',
++  ANNULEE = 'ANNULEE',
++}
++
++export { DemandeStatus as DemandeStatut };
++
++export enum PrelevementStatus {
++  PLANIFIE = 'PLANIFIE',
++  REALISE = 'REALISE',
++  TRANSMIS_LABO = 'TRANSMIS_LABO',
++  RECU_LABO = 'RECU_LABO',
++  REJETE_LABO = 'REJETE_LABO',
++}
++
++export enum Verdict {
++  CONFORME = 'CONFORME',
++  NON_CONFORME = 'NON_CONFORME',
++  NON_CONFORME_GRAVE = 'NON_CONFORME_GRAVE',
++}
++
++export { Verdict as AnalyseVerdict };
++
++export enum CertificatStatus {
++  EMIS = 'EMIS',
++  ACTIF = 'ACTIF',
++  SUSPENDU = 'SUSPENDU',
++  EXPIRE = 'EXPIRE',
++  RETIRE = 'RETIRE',
++  REMPLACE = 'REMPLACE',
++}
++
++export { CertificatStatus as CertificatState };
++
++export enum SignalementCategorie {
++  EAU_SUSPECTE = 'EAU_SUSPECTE',
++  PLAQUE_ABSENTE_DEGRADEE = 'PLAQUE_ABSENTE_DEGRADEE',
++  OUVRAGE_NON_ENREGISTRE = 'OUVRAGE_NON_ENREGISTRE',
++  FRAUDE_PRESUMEE = 'FRAUDE_PRESUMEE',
++  OUVRAGE_DEGRADE = 'OUVRAGE_DEGRADE',
++  INFO_INCORRECTE = 'INFO_INCORRECTE',
++  CERTIF_AFFICHEE_EXPIREE = 'CERTIF_AFFICHEE_EXPIREE',
++  AUTRE = 'AUTRE',
++}
++
++export enum SignalementStatus {
++  RECU = 'RECU',
++  PRIS_EN_CHARGE = 'PRIS_EN_CHARGE',
++  ESCALADE_MINEE = 'ESCALADE_MINEE',
++  RESOLU = 'RESOLU',
++  REJETE = 'REJETE',
+ }
+diff --git a/libs/shared/src/models/index.ts b/libs/shared/src/models/index.ts
+index 642aaed..7e4c6ed 100644
+--- a/libs/shared/src/models/index.ts
++++ b/libs/shared/src/models/index.ts
+@@ -1,74 +1,90 @@
+-import { CertificatState, OuvrageType, AnalyseVerdict, SignalementGravite } from '../enums';
++import {
++  CertificatStatus,
++  OuvrageStatus,
++  OuvrageType,
++  OuvrageUsage,
++  Role,
++  Verdict,
++} from '../enums';
++
++export interface AuthUserProfile {
++  id: string;
++  role: Role;
++  fullName: string;
++  phone: string;
++  email: string | null;
++  locale: string;
++  communeId: number | null;
++  communeScopeIds?: number[];
++  laboratoireId: string | null;
++  organisationId?: string | null;
++  mfaEnabled: boolean;
++}
+ 
+-/**
+- * Projection publique stricte d'un ouvrage (EF-06, EF-24)
+- * Masque formellement nom de propriétaire, téléphone et données privées.
+- */
+ export interface PublicOuvrageDto {
+   id: string;
+-  codeSie?: string | null;
+-  nomUsuel: string;
+-  typeOuvrage: OuvrageType;
++  aquasafeNumber: string;
++  sieIdentifier?: string | null;
++  name: string;
++  type: OuvrageType;
++  usage: OuvrageUsage;
++  status: OuvrageStatus;
+   latitude: number;
+   longitude: number;
+-  region: string;
+-  commune: string;
+-  quartierVillage?: string | null;
+-  dernierCertificatStatut?: CertificatState | null;
+-  dateDerniereAnalyse?: string | null;
+-  estConformeDerniereAnalyse?: boolean | null;
++  regionName: string;
++  communeName: string;
++  quartier?: string | null;
++  lastCertificateStatus?: CertificatStatus | null;
++  lastAnalysisDate?: string | null;
++  lastVerdict?: Verdict | null;
+ }
+ 
+-/**
+- * Fiche de consultation publique du QR Code (EF-20, EF-21)
+- */
++export type PublicVerifyState = 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'WITHDRAWN' | 'UNKNOWN';
++
+ export interface PublicCertificatVerificationDto {
+-  tokenOpaque: string;
+-  statutCertificat: CertificatState;
+-  numeroCertificat: string;
+-  nomOuvrage: string;
+-  commune: string;
+-  region: string;
+-  dateEmission: string;
+-  dateExpiration: string;
+-  verdictGlobal: AnalyseVerdict;
+-  laboratoireSignataire: string;
+-  mentionLegale: 'Certificat de conformité aux normes sanitaires NC 207';
++  state: PublicVerifyState;
++  guidance: string;
++  mentionLegale: string;
+   avertissementEtape: 'Pilote en cours de validation';
++  ouvrage: {
++    aquasafeNumber: string;
++    name: string;
++    commune: string;
++    region: string;
++  } | null;
++  certificat: {
++    numero: string;
++    status: CertificatStatus;
++    issuedAt: string;
++    expiresAt: string;
++    verdict: Verdict;
++    laboratoire: string;
++  } | null;
+ }
+ 
+-/**
+- * Définition d'un seuil de la norme NC 207
+- */
+ export interface NormeSeuilItem {
+-  codeParametre: string;
+-  libelle: string;
+-  unite: string;
+-  typeParametre: 'PHYSICO_CHIMIQUE' | 'BACTERIOLOGIQUE' | 'METAUX_LOURDS';
+-  valeurMin?: number | null;
+-  valeurMax?: number | null;
+-  critique: boolean;
++  paramCode: string;
++  paramLabel: string;
++  unit: string;
++  seuilType: 'PHYSICO_CHIMIQUE' | 'BACTERIOLOGIQUE';
++  minValue?: number | null;
++  maxValue?: number | null;
++  isMandatory: boolean;
+ }
+ 
+-/**
+- * Fiche de prélèvement terrain synchronisée hors-ligne (EF-13, EN-05)
+- */
+ export interface PrelevementOfflineItem {
+-  localId: string;
+-  ouvrageId: string;
+-  preleveurId: string;
+-  timestampGps: string;
+-  latitude: number;
+-  longitude: number;
+-  codeFlacon: string;
+-  temperatureCelsius?: number;
+-  photoWebpBase64?: string;
+-  synchronise: boolean;
++  clientUuid: string;
++  demandeId: string;
++  sampledAt: string;
++  gpsLat: number;
++  gpsLng: number;
++  bottleCode: string;
++  temperatureC?: number | null;
++  turbidityNtu?: number | null;
++  ph?: number | null;
++  conductivityUs?: number | null;
+ }
+ 
+-/**
+- * État de santé du système
+- */
+ export interface SystemHealthResponse {
+   status: 'ok' | 'degraded' | 'error';
+   service: string;
+@@ -77,4 +93,8 @@ export interface SystemHealthResponse {
+   stage: 'Pilote en cours de validation';
+   timestamp: string;
+   disclaimer: string;
++  checks?: {
++    database?: 'up' | 'down';
++    storage?: 'up' | 'down';
++  };
+ }
+-- 
+2.34.1
+

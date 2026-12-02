@@ -1,0 +1,1243 @@
+From 670295f1f33cdee5042e1598fa0a946202dd51a2 Mon Sep 17 00:00:00 2001
+From: AquaSafe Integration <integration@aquasafe.cm>
+Date: Wed, 2 Dec 2026 12:17:55 +0000
+Subject: [PATCH] feat(auth): implement OTP registration, staff login, 2FA,
+ refresh rotation and logout
+
+---
+ backend/src/common/utils/crypto.util.ts       |  20 +
+ backend/src/modules/auth/auth.controller.ts   | 110 +++
+ backend/src/modules/auth/auth.module.ts       |  16 +-
+ backend/src/modules/auth/auth.service.spec.ts | 122 +++
+ backend/src/modules/auth/auth.service.ts      | 760 ++++++++++++++++++
+ backend/src/modules/auth/dto/auth.dto.ts      | 106 +++
+ .../modules/auth/sms/console-sms.provider.ts  |  17 +
+ .../auth/sms/sms-provider.interface.ts        |   5 +
+ 8 files changed, 1154 insertions(+), 2 deletions(-)
+ create mode 100644 backend/src/modules/auth/auth.controller.ts
+ create mode 100644 backend/src/modules/auth/auth.service.spec.ts
+ create mode 100644 backend/src/modules/auth/auth.service.ts
+ create mode 100644 backend/src/modules/auth/dto/auth.dto.ts
+ create mode 100644 backend/src/modules/auth/sms/console-sms.provider.ts
+ create mode 100644 backend/src/modules/auth/sms/sms-provider.interface.ts
+
+diff --git a/backend/src/common/utils/crypto.util.ts b/backend/src/common/utils/crypto.util.ts
+index defd316..8c56954 100644
+--- a/backend/src/common/utils/crypto.util.ts
++++ b/backend/src/common/utils/crypto.util.ts
+@@ -86,3 +86,23 @@ export function normalizeCameroonPhone(raw: string): string | null {
+   }
+   return null;
+ }
++
++export function parseDurationToSeconds(raw: string, fallbackSeconds: number): number {
++  const trimmed = raw.trim().toLowerCase();
++  if (/^\d+$/.test(trimmed)) {
++    return Number(trimmed);
++  }
++  const match = /^(\d+)(s|m|h|d)$/.exec(trimmed);
++  if (!match) {
++    return fallbackSeconds;
++  }
++  const amount = Number(match[1]);
++  const unit = match[2];
++  const multipliers: Record<string, number> = {
++    s: 1,
++    m: 60,
++    h: 3600,
++    d: 86400,
++  };
++  return amount * (multipliers[unit] ?? 1);
++}
+diff --git a/backend/src/modules/auth/auth.controller.ts b/backend/src/modules/auth/auth.controller.ts
+new file mode 100644
+index 0000000..7b68803
+--- /dev/null
++++ b/backend/src/modules/auth/auth.controller.ts
+@@ -0,0 +1,110 @@
++import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common';
++import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
++import { Throttle } from '@nestjs/throttler';
++import { Request } from 'express';
++import { CurrentUser } from '../../common/decorators/current-user.decorator';
++import { Public } from '../../common/decorators/public.decorator';
++import { AuthUser } from '../../common/types/auth-user.type';
++import { AuthService } from './auth.service';
++import {
++  Confirm2faDto,
++  LogoutDto,
++  OtpRequestDto,
++  OtpVerifyDto,
++  RefreshTokenDto,
++  StaffLoginDto,
++  UpdateMeDto,
++  Verify2faDto,
++} from './dto/auth.dto';
++
++@ApiTags('Auth')
++@Controller()
++export class AuthController {
++  constructor(private readonly authService: AuthService) {}
++
++  @Public()
++  @Post('auth/otp/request')
++  @HttpCode(HttpStatus.ACCEPTED)
++  @Throttle({ default: { limit: 10, ttl: 60_000 } })
++  @ApiOperation({ summary: "Demande d'un code d'accès par SMS (propriétaire)" })
++  requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
++    return this.authService.requestOtp(dto, req.ip);
++  }
++
++  @Public()
++  @Post('auth/otp/verify')
++  @HttpCode(HttpStatus.OK)
++  @Throttle({ default: { limit: 15, ttl: 60_000 } })
++  @ApiOperation({ summary: 'Vérifie le code et ouvre la session' })
++  verifyOtp(@Body() dto: OtpVerifyDto, @Req() req: Request) {
++    return this.authService.verifyOtp(dto, req.ip);
++  }
++
++  @Public()
++  @Post('auth/login')
++  @HttpCode(HttpStatus.OK)
++  @Throttle({ default: { limit: 10, ttl: 60_000 } })
++  @ApiOperation({ summary: 'Connexion des profils staff' })
++  staffLogin(@Body() dto: StaffLoginDto, @Req() req: Request) {
++    return this.authService.staffLogin(dto, req.ip);
++  }
++
++  @Public()
++  @Post('auth/2fa/verify')
++  @HttpCode(HttpStatus.OK)
++  @Throttle({ default: { limit: 10, ttl: 60_000 } })
++  @ApiOperation({ summary: 'Valide le second facteur (TOTP ou code de secours)' })
++  verify2fa(@Body() dto: Verify2faDto, @Req() req: Request) {
++    return this.authService.verify2fa(dto, req.ip);
++  }
++
++  @Public()
++  @Post('auth/2fa/enroll')
++  @HttpCode(HttpStatus.OK)
++  @ApiBearerAuth('JWT-Auth')
++  @ApiOperation({ summary: "Démarre l'enrôlement TOTP" })
++  async enroll2fa(@Req() req: Request) {
++    const userId = await this.authService.resolveEnrollUserFromHeader(req.headers.authorization);
++    return this.authService.enroll2fa(userId);
++  }
++
++  @Public()
++  @Post('auth/2fa/confirm')
++  @HttpCode(HttpStatus.OK)
++  @ApiBearerAuth('JWT-Auth')
++  @ApiOperation({ summary: "Confirme l'enrôlement et génère 10 codes de secours" })
++  async confirm2fa(@Body() dto: Confirm2faDto, @Req() req: Request) {
++    const userId = await this.authService.resolveEnrollUserFromHeader(req.headers.authorization);
++    return this.authService.confirm2fa(userId, dto, req.ip);
++  }
++
++  @Public()
++  @Post('auth/refresh')
++  @HttpCode(HttpStatus.OK)
++  @ApiOperation({ summary: 'Rotation du refresh token' })
++  refresh(@Body() dto: RefreshTokenDto, @Req() req: Request) {
++    return this.authService.refresh(dto.refreshToken, req.ip);
++  }
++
++  @Post('auth/logout')
++  @HttpCode(HttpStatus.NO_CONTENT)
++  @ApiBearerAuth('JWT-Auth')
++  @ApiOperation({ summary: 'Révoque le refresh token' })
++  async logout(@CurrentUser() user: AuthUser, @Body() body: LogoutDto, @Req() req: Request) {
++    await this.authService.logout(user.id, body?.refreshToken, req.ip);
++  }
++
++  @Get('me')
++  @ApiBearerAuth('JWT-Auth')
++  @ApiOperation({ summary: 'Profil courant, rôle, périmètre' })
++  getMe(@CurrentUser() user: AuthUser) {
++    return this.authService.getMe(user);
++  }
++
++  @Patch('me')
++  @ApiBearerAuth('JWT-Auth')
++  @ApiOperation({ summary: 'Met à jour nom, e-mail, langue' })
++  updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateMeDto) {
++    return this.authService.updateMe(user, dto);
++  }
++}
+diff --git a/backend/src/modules/auth/auth.module.ts b/backend/src/modules/auth/auth.module.ts
+index 0ad86b4..6d6c31c 100644
+--- a/backend/src/modules/auth/auth.module.ts
++++ b/backend/src/modules/auth/auth.module.ts
+@@ -3,6 +3,10 @@ import { ConfigService } from '@nestjs/config';
+ import { JwtModule } from '@nestjs/jwt';
+ import { PassportModule } from '@nestjs/passport';
+ import { JwtStrategy } from '../../common/guards/jwt.strategy';
++import { AuthController } from './auth.controller';
++import { AuthService } from './auth.service';
++import { ConsoleSmsProvider } from './sms/console-sms.provider';
++import { SMS_PROVIDER } from './sms/sms-provider.interface';
+ 
+ @Module({
+   imports: [
+@@ -17,7 +21,15 @@ import { JwtStrategy } from '../../common/guards/jwt.strategy';
+       }),
+     }),
+   ],
+-  providers: [JwtStrategy],
+-  exports: [PassportModule, JwtModule, JwtStrategy],
++  controllers: [AuthController],
++  providers: [
++    JwtStrategy,
++    AuthService,
++    {
++      provide: SMS_PROVIDER,
++      useClass: ConsoleSmsProvider,
++    },
++  ],
++  exports: [PassportModule, JwtModule, JwtStrategy, AuthService, SMS_PROVIDER],
+ })
+ export class AuthModule {}
+diff --git a/backend/src/modules/auth/auth.service.spec.ts b/backend/src/modules/auth/auth.service.spec.ts
+new file mode 100644
+index 0000000..d802532
+--- /dev/null
++++ b/backend/src/modules/auth/auth.service.spec.ts
+@@ -0,0 +1,122 @@
++import { HttpException, UnauthorizedException } from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import { JwtService } from '@nestjs/jwt';
++import { AuthCodePurpose, Role } from '@aquasafe/shared';
++import { UserStatus } from '@prisma/client';
++import { sha256Hex } from '../../common/utils/crypto.util';
++import { hashPassword } from '../../common/utils/password.util';
++import { PrismaService } from '../../prisma/prisma.service';
++import { AuditService } from '../audit/audit.service';
++import { AuthService } from './auth.service';
++import { SmsProvider } from './sms/sms-provider.interface';
++
++describe('AuthService (register/login/refresh/logout)', () => {
++  const configValues: Record<string, unknown> = {
++    JWT_SECRET: 'test-jwt-secret-at-least-32-characters-long',
++    JWT_REFRESH_SECRET: 'test-jwt-refresh-secret-at-least-32-chars',
++    JWT_EXPIRES_IN: '1h',
++    JWT_REFRESH_EXPIRES_IN: '7d',
++    TOTP_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
++    TOTP_APP_NAME: 'AquaSafe Cameroun',
++  };
++
++  const configService = {
++    get: jest.fn((k: string, d?: unknown) => configValues[k] ?? d),
++    getOrThrow: jest.fn((k: string) => configValues[k]),
++  } as unknown as ConfigService;
++
++  const jwtService = new JwtService({});
++  const smsProvider: SmsProvider = {
++    send: jest.fn().mockResolvedValue(undefined),
++  };
++  const auditService = {
++    log: jest.fn().mockResolvedValue(undefined),
++  } as unknown as AuditService;
++
++  it('blocks OTP requests after 3 per hour per phone (EF-02)', async () => {
++    const prisma = {
++      userAuthCode: {
++        count: jest.fn().mockResolvedValue(3),
++      },
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
++
++    await expect(
++      service.requestOtp({
++        phone: '+237670000001',
++        purpose: AuthCodePurpose.LOGIN,
++      }),
++    ).rejects.toThrow(HttpException);
++  });
++
++  it('requires MFA challenge when staff user has TOTP enabled (EF-03)', async () => {
++    const passwordHash = await hashPassword('StrongPass123!');
++    const prisma = {
++      user: {
++        findFirst: jest.fn().mockResolvedValue({
++          id: 'minee-1',
++          role: Role.MINEE,
++          status: UserStatus.ACTIVE,
++          fullName: 'Inspecteur MINEE',
++          phone: '+237670000010',
++          email: 'minee@aquasafe.cm',
++          passwordHash,
++          mfaEnabled: true,
++          failedLogins: 0,
++          lockedUntil: null,
++          communeScopes: [],
++        }),
++        update: jest.fn().mockResolvedValue({}),
++      },
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
++
++    const res = await service.staffLogin({
++      identifier: 'minee@aquasafe.cm',
++      password: 'StrongPass123!',
++    });
++
++    expect(res).toMatchObject({
++      mfaRequired: true,
++      mfaEnrolled: true,
++    });
++    expect(typeof (res as { mfaToken: string }).mfaToken).toBe('string');
++  });
++
++  it('revokes entire refresh token family on reuse detection', async () => {
++    const rawRefresh = 'reused-refresh-token-value';
++    const tokenHash = sha256Hex(rawRefresh);
++    const updateMany = jest.fn().mockResolvedValue({ count: 2 });
++
++    const prisma = {
++      refreshToken: {
++        findUnique: jest.fn().mockResolvedValue({
++          id: 'rt-1',
++          userId: 'user-1',
++          familyId: 'fam-1',
++          tokenHash,
++          revokedAt: new Date(Date.now() - 1000),
++          expiresAt: new Date(Date.now() + 86400000),
++          user: { id: 'user-1', role: Role.PROPRIETAIRE },
++        }),
++        updateMany,
++      },
++      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
++        cb({
++          refreshToken: { updateMany },
++        }),
++      ),
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
++
++    await expect(service.refresh(rawRefresh)).rejects.toThrow(UnauthorizedException);
++    expect(updateMany).toHaveBeenCalledWith(
++      expect.objectContaining({
++        where: { familyId: 'fam-1', revokedAt: null },
++      }),
++    );
++  });
++});
+diff --git a/backend/src/modules/auth/auth.service.ts b/backend/src/modules/auth/auth.service.ts
+new file mode 100644
+index 0000000..cacd5ab
+--- /dev/null
++++ b/backend/src/modules/auth/auth.service.ts
+@@ -0,0 +1,760 @@
++import {
++  ConflictException,
++  ForbiddenException,
++  HttpException,
++  HttpStatus,
++  Inject,
++  Injectable,
++  UnauthorizedException,
++} from '@nestjs/common';
++import { ConfigService } from '@nestjs/config';
++import { JwtService } from '@nestjs/jwt';
++import { Role } from '@aquasafe/shared';
++import {
++  AuthCodePurpose as PrismaAuthCodePurpose,
++  Role as PrismaRole,
++  User,
++  UserStatus,
++} from '@prisma/client';
++import { randomBytes, randomUUID } from 'crypto';
++import { authenticator } from 'otplib';
++import { AuthUser, JwtPayload } from '../../common/types/auth-user.type';
++import {
++  decryptAes256Gcm,
++  encryptAes256Gcm,
++  generateNumericOtp,
++  normalizeCameroonPhone,
++  parseDurationToSeconds,
++  sha256Hex,
++} from '../../common/utils/crypto.util';
++import { hashPassword, verifyPassword } from '../../common/utils/password.util';
++import { PrismaService } from '../../prisma/prisma.service';
++import { AuditService } from '../audit/audit.service';
++import {
++  Confirm2faDto,
++  OtpRequestDto,
++  OtpVerifyDto,
++  StaffLoginDto,
++  UpdateMeDto,
++  Verify2faDto,
++} from './dto/auth.dto';
++import { SMS_PROVIDER, SmsProvider } from './sms/sms-provider.interface';
++
++const MANDATORY_2FA_ROLES: Role[] = [Role.MINEE, Role.LABORATOIRE, Role.ADMIN];
++
++@Injectable()
++export class AuthService {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly jwtService: JwtService,
++    private readonly configService: ConfigService,
++    private readonly auditService: AuditService,
++    @Inject(SMS_PROVIDER) private readonly smsProvider: SmsProvider,
++  ) {}
++
++  async requestOtp(dto: OtpRequestDto, ip?: string | null) {
++    const phone = normalizeCameroonPhone(dto.phone);
++    if (!phone) {
++      return { accepted: true };
++    }
++
++    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
++    const recentCount = await this.prisma.userAuthCode.count({
++      where: {
++        phone,
++        createdAt: { gte: oneHourAgo },
++      },
++    });
++
++    if (recentCount >= 3) {
++      throw new HttpException(
++        {
++          code: 'OTP_RATE_LIMITED',
++          message: 'Too many OTP requests for this phone number',
++        },
++        HttpStatus.TOO_MANY_REQUESTS,
++      );
++    }
++
++    let user = await this.prisma.user.findUnique({ where: { phone } });
++
++    if (!user && dto.purpose === 'REGISTER') {
++      user = await this.prisma.$transaction(async (tx) => {
++        const created = await tx.user.create({
++          data: {
++            role: PrismaRole.PROPRIETAIRE,
++            status: UserStatus.PENDING,
++            fullName: dto.fullName?.trim() || 'Propriétaire',
++            phone,
++          },
++        });
++        await this.auditService.log(tx, {
++          actorId: created.id,
++          actorRole: created.role,
++          action: 'USER_REGISTER_PENDING',
++          entityType: 'User',
++          entityId: created.id,
++          ip,
++        });
++        return created;
++      });
++    }
++
++    if (user && user.status !== UserStatus.DISABLED && user.status !== UserStatus.LOCKED) {
++      const code = generateNumericOtp(6);
++      const codeHash = sha256Hex(`${phone}:${code}`);
++      const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
++
++      await this.prisma.userAuthCode.create({
++        data: {
++          userId: user.id,
++          phone,
++          codeHash,
++          purpose: dto.purpose as unknown as PrismaAuthCodePurpose,
++          expiresAt,
++        },
++      });
++
++      await this.smsProvider.send(
++        phone,
++        `AquaSafe: votre code d'accès est ${code}. Valable 5 minutes.`,
++      );
++    }
++
++    return { accepted: true };
++  }
++
++  async verifyOtp(dto: OtpVerifyDto, ip?: string | null) {
++    const phone = normalizeCameroonPhone(dto.phone);
++    if (!phone) {
++      throw new UnauthorizedException({
++        code: 'OTP_INVALID',
++        message: 'Invalid OTP code',
++      });
++    }
++
++    const latestCode = await this.prisma.userAuthCode.findFirst({
++      where: {
++        phone,
++        purpose: { in: [PrismaAuthCodePurpose.LOGIN, PrismaAuthCodePurpose.REGISTER] },
++        consumedAt: null,
++        expiresAt: { gt: new Date() },
++      },
++      orderBy: { createdAt: 'desc' },
++    });
++
++    if (!latestCode) {
++      throw new UnauthorizedException({
++        code: 'OTP_INVALID',
++        message: 'Invalid or expired OTP code',
++      });
++    }
++
++    if (latestCode.attempts >= 5) {
++      throw new UnauthorizedException({
++        code: 'OTP_MAX_ATTEMPTS',
++        message: 'Maximum OTP verification attempts exceeded',
++      });
++    }
++
++    const candidateHash = sha256Hex(`${phone}:${dto.code}`);
++    if (candidateHash !== latestCode.codeHash) {
++      await this.prisma.userAuthCode.update({
++        where: { id: latestCode.id },
++        data: { attempts: { increment: 1 } },
++      });
++      throw new UnauthorizedException({
++        code: 'OTP_INVALID',
++        message: 'Invalid OTP code',
++      });
++    }
++
++    const user = await this.prisma.$transaction(async (tx) => {
++      await tx.userAuthCode.update({
++        where: { id: latestCode.id },
++        data: { consumedAt: new Date() },
++      });
++
++      const found = await tx.user.findUnique({
++        where: { phone },
++        include: { communeScopes: { select: { communeId: true } } },
++      });
++      if (!found || found.status === UserStatus.DISABLED || found.status === UserStatus.LOCKED) {
++        throw new UnauthorizedException({
++          code: 'OTP_INVALID',
++          message: 'Account unavailable',
++        });
++      }
++
++      const updated = await tx.user.update({
++        where: { id: found.id },
++        data: {
++          status: found.status === UserStatus.PENDING ? UserStatus.ACTIVE : found.status,
++          lastLoginAt: new Date(),
++        },
++        include: { communeScopes: { select: { communeId: true } } },
++      });
++
++      await this.auditService.log(tx, {
++        actorId: updated.id,
++        actorRole: updated.role,
++        action: 'AUTH_OTP_LOGIN',
++        entityType: 'User',
++        entityId: updated.id,
++        ip,
++      });
++
++      return updated;
++    });
++
++    return this.issueSession(user, null);
++  }
++
++  async staffLogin(dto: StaffLoginDto, ip?: string | null) {
++    const normalizedPhone = normalizeCameroonPhone(dto.identifier);
++    const user = await this.prisma.user.findFirst({
++      where: {
++        OR: [
++          { email: dto.identifier.trim().toLowerCase() },
++          ...(normalizedPhone ? [{ phone: normalizedPhone }] : []),
++        ],
++      },
++      include: { communeScopes: { select: { communeId: true } } },
++    });
++
++    if (!user || !user.passwordHash) {
++      throw new UnauthorizedException({
++        code: 'INVALID_CREDENTIALS',
++        message: 'Invalid credentials',
++      });
++    }
++
++    if (user.status === UserStatus.DISABLED || user.status === UserStatus.LOCKED) {
++      throw new HttpException(
++        { code: 'ACCOUNT_LOCKED', message: 'Account locked or disabled' },
++        423,
++      );
++    }
++
++    if (user.lockedUntil && user.lockedUntil > new Date()) {
++      throw new HttpException(
++        { code: 'ACCOUNT_LOCKED', message: 'Account temporarily locked' },
++        423,
++      );
++    }
++
++    const validPassword = await verifyPassword(user.passwordHash, dto.password);
++    if (!validPassword) {
++      const nextFails = user.failedLogins + 1;
++      const lockMinutes = nextFails >= 5 ? Math.min(60, 2 ** (nextFails - 5)) : 0;
++      const lockedUntil = lockMinutes > 0 ? new Date(Date.now() + lockMinutes * 60 * 1000) : null;
++
++      await this.prisma.user.update({
++        where: { id: user.id },
++        data: {
++          failedLogins: nextFails,
++          ...(lockedUntil ? { lockedUntil } : {}),
++        },
++      });
++
++      throw new UnauthorizedException({
++        code: 'INVALID_CREDENTIALS',
++        message: 'Invalid credentials',
++      });
++    }
++
++    await this.prisma.user.update({
++      where: { id: user.id },
++      data: { failedLogins: 0, lockedUntil: null },
++    });
++
++    const userRole = user.role as unknown as Role;
++    const requiresMfa = user.mfaEnabled || MANDATORY_2FA_ROLES.includes(userRole);
++
++    if (requiresMfa) {
++      const mfaToken = await this.jwtService.signAsync(
++        { sub: user.id, role: userRole, type: 'mfa' } satisfies JwtPayload,
++        {
++          secret: this.configService.getOrThrow<string>('JWT_SECRET'),
++          expiresIn: 600,
++        },
++      );
++      return {
++        mfaRequired: true,
++        mfaToken,
++        mfaEnrolled: user.mfaEnabled,
++      };
++    }
++
++    await this.prisma.user.update({
++      where: { id: user.id },
++      data: { lastLoginAt: new Date() },
++    });
++
++    await this.auditService.log(this.prisma, {
++      actorId: user.id,
++      actorRole: user.role,
++      action: 'AUTH_STAFF_LOGIN',
++      entityType: 'User',
++      entityId: user.id,
++      ip,
++    });
++
++    return this.issueSession(user, null);
++  }
++
++  async verify2fa(dto: Verify2faDto, ip?: string | null) {
++    let payload: JwtPayload;
++    try {
++      payload = await this.jwtService.verifyAsync<JwtPayload>(dto.mfaToken, {
++        secret: this.configService.getOrThrow<string>('JWT_SECRET'),
++      });
++    } catch {
++      throw new UnauthorizedException({
++        code: 'MFA_INVALID',
++        message: 'Invalid or expired MFA token',
++      });
++    }
++
++    if (payload.type !== 'mfa' || !payload.sub) {
++      throw new UnauthorizedException({
++        code: 'MFA_INVALID',
++        message: 'Invalid MFA token type',
++      });
++    }
++
++    const user = await this.prisma.user.findUnique({
++      where: { id: payload.sub },
++      include: {
++        totpSecret: true,
++        communeScopes: { select: { communeId: true } },
++      },
++    });
++
++    if (!user || !user.mfaEnabled || !user.totpSecret?.confirmedAt) {
++      throw new UnauthorizedException({
++        code: 'MFA_INVALID',
++        message: '2FA is not enrolled for this account',
++      });
++    }
++
++    if (dto.isBackupCode) {
++      const normalized = dto.code.trim().toUpperCase();
++      const backupCodes = await this.prisma.backupCode.findMany({
++        where: { userId: user.id, usedAt: null },
++      });
++
++      let matchedId: string | null = null;
++      for (const bc of backupCodes) {
++        if (await verifyPassword(bc.codeHash, normalized)) {
++          matchedId = bc.id;
++          break;
++        }
++      }
++      if (!matchedId) {
++        throw new UnauthorizedException({
++          code: 'MFA_INVALID',
++          message: 'Invalid backup code',
++        });
++      }
++
++      await this.prisma.$transaction(async (tx) => {
++        const res = await tx.backupCode.updateMany({
++          where: { id: matchedId as string, usedAt: null },
++          data: { usedAt: new Date() },
++        });
++        if (res.count === 0) {
++          throw new UnauthorizedException({
++            code: 'MFA_INVALID',
++            message: 'Backup code already used',
++          });
++        }
++        await tx.user.update({
++          where: { id: user.id },
++          data: { lastLoginAt: new Date() },
++        });
++        await this.auditService.log(tx, {
++          actorId: user.id,
++          actorRole: user.role,
++          action: 'AUTH_2FA_BACKUP_LOGIN',
++          entityType: 'User',
++          entityId: user.id,
++          ip,
++        });
++      });
++    } else {
++      const secret = decryptAes256Gcm(
++        user.totpSecret.encryptedSecret,
++        user.totpSecret.iv,
++        user.totpSecret.authTag,
++        this.configService.getOrThrow<string>('TOTP_ENCRYPTION_KEY'),
++      );
++      const isValid = authenticator.verify({ token: dto.code.trim(), secret });
++      if (!isValid) {
++        throw new UnauthorizedException({
++          code: 'MFA_INVALID',
++          message: 'Invalid TOTP code',
++        });
++      }
++
++      await this.prisma.$transaction(async (tx) => {
++        await tx.user.update({
++          where: { id: user.id },
++          data: { lastLoginAt: new Date() },
++        });
++        await this.auditService.log(tx, {
++          actorId: user.id,
++          actorRole: user.role,
++          action: 'AUTH_2FA_LOGIN',
++          entityType: 'User',
++          entityId: user.id,
++          ip,
++        });
++      });
++    }
++
++    return this.issueSession(user, Date.now());
++  }
++
++  async resolveEnrollUserFromHeader(authHeader?: string): Promise<string> {
++    if (!authHeader || !authHeader.startsWith('Bearer ')) {
++      throw new UnauthorizedException({
++        code: 'UNAUTHORIZED',
++        message: 'Bearer access or MFA token required',
++      });
++    }
++    const token = authHeader.slice(7).trim();
++    try {
++      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
++        secret: this.configService.getOrThrow<string>('JWT_SECRET'),
++      });
++      if ((payload.type === 'access' || payload.type === 'mfa') && payload.sub) {
++        return payload.sub;
++      }
++    } catch {
++      // handled below
++    }
++    throw new UnauthorizedException({
++      code: 'UNAUTHORIZED',
++      message: 'Invalid token',
++    });
++  }
++
++  async enroll2fa(userId: string) {
++    const user = await this.prisma.user.findUnique({ where: { id: userId } });
++    if (!user) {
++      throw new UnauthorizedException({ code: 'UNAUTHORIZED', message: 'User not found' });
++    }
++    if (user.mfaEnabled) {
++      throw new ConflictException({
++        code: 'MFA_ALREADY_ENABLED',
++        message: '2FA is already enabled',
++      });
++    }
++
++    const secret = authenticator.generateSecret();
++    const label = user.email || user.phone;
++    const appName = this.configService.get<string>('TOTP_APP_NAME', 'AquaSafe Cameroun');
++    const otpauthUri = authenticator.keyuri(label, appName, secret);
++    const encKey = this.configService.getOrThrow<string>('TOTP_ENCRYPTION_KEY');
++    const encrypted = encryptAes256Gcm(secret, encKey);
++
++    await this.prisma.totpSecret.upsert({
++      where: { userId },
++      update: {
++        encryptedSecret: encrypted.encryptedSecret,
++        iv: encrypted.iv,
++        authTag: encrypted.authTag,
++        confirmedAt: null,
++      },
++      create: {
++        userId,
++        encryptedSecret: encrypted.encryptedSecret,
++        iv: encrypted.iv,
++        authTag: encrypted.authTag,
++      },
++    });
++
++    return { otpauthUri, secret };
++  }
++
++  async confirm2fa(userId: string, dto: Confirm2faDto, ip?: string | null) {
++    const user = await this.prisma.user.findUnique({
++      where: { id: userId },
++      include: { totpSecret: true },
++    });
++    if (!user || !user.totpSecret) {
++      throw new ConflictException({
++        code: 'MFA_NOT_ENROLLED',
++        message: 'Initialize 2FA enrollment first',
++      });
++    }
++    if (user.mfaEnabled) {
++      throw new ConflictException({
++        code: 'MFA_ALREADY_ENABLED',
++        message: '2FA is already enabled',
++      });
++    }
++
++    const secret = decryptAes256Gcm(
++      user.totpSecret.encryptedSecret,
++      user.totpSecret.iv,
++      user.totpSecret.authTag,
++      this.configService.getOrThrow<string>('TOTP_ENCRYPTION_KEY'),
++    );
++
++    if (!authenticator.verify({ token: dto.code.trim(), secret })) {
++      throw new UnauthorizedException({
++        code: 'MFA_INVALID',
++        message: 'Invalid TOTP verification code',
++      });
++    }
++
++    const plainBackupCodes: string[] = [];
++    for (let i = 0; i < 10; i++) {
++      plainBackupCodes.push(randomBytes(5).toString('hex').toUpperCase());
++    }
++    const hashedCodes = await Promise.all(
++      plainBackupCodes.map(async (code) => ({
++        userId,
++        codeHash: await hashPassword(code),
++      })),
++    );
++
++    await this.prisma.$transaction(async (tx) => {
++      await tx.totpSecret.update({
++        where: { userId },
++        data: { confirmedAt: new Date() },
++      });
++      await tx.backupCode.deleteMany({ where: { userId } });
++      await tx.backupCode.createMany({ data: hashedCodes });
++      await tx.user.update({
++        where: { id: userId },
++        data: { mfaEnabled: true },
++      });
++      await this.auditService.log(tx, {
++        actorId: userId,
++        actorRole: user.role,
++        action: 'AUTH_2FA_CONFIRMED',
++        entityType: 'User',
++        entityId: userId,
++        ip,
++      });
++    });
++
++    return { backupCodes: plainBackupCodes };
++  }
++
++  async refresh(rawToken: string, ip?: string | null) {
++    if (!rawToken) {
++      throw new UnauthorizedException({
++        code: 'REFRESH_INVALID',
++        message: 'Refresh token required',
++      });
++    }
++
++    const tokenHash = sha256Hex(rawToken);
++    const stored = await this.prisma.refreshToken.findUnique({
++      where: { tokenHash },
++      include: {
++        user: {
++          include: { communeScopes: { select: { communeId: true } } },
++        },
++      },
++    });
++
++    if (!stored || stored.expiresAt < new Date()) {
++      throw new UnauthorizedException({
++        code: 'REFRESH_INVALID',
++        message: 'Invalid or expired refresh token',
++      });
++    }
++
++    if (stored.revokedAt !== null) {
++      await this.prisma.$transaction(async (tx) => {
++        await tx.refreshToken.updateMany({
++          where: { familyId: stored.familyId, revokedAt: null },
++          data: { revokedAt: new Date() },
++        });
++        await this.auditService.log(tx, {
++          actorId: stored.userId,
++          actorRole: stored.user.role,
++          action: 'REFRESH_REUSE_DETECTED',
++          entityType: 'RefreshToken',
++          entityId: stored.familyId,
++          ip,
++        });
++      });
++
++      throw new UnauthorizedException({
++        code: 'REFRESH_REUSE_DETECTED',
++        message: 'Refresh token reuse detected; session family revoked',
++      });
++    }
++
++    if (stored.user.status === UserStatus.DISABLED || stored.user.status === UserStatus.LOCKED) {
++      throw new ForbiddenException({
++        code: 'ACCOUNT_LOCKED',
++        message: 'Account unavailable',
++      });
++    }
++
++    const nextRawToken = randomBytes(40).toString('hex');
++    const nextTokenHash = sha256Hex(nextRawToken);
++    const refreshSeconds = this.getRefreshTtlSeconds();
++    const expiresAt = new Date(Date.now() + refreshSeconds * 1000);
++
++    await this.prisma.$transaction(async (tx) => {
++      const nextRecord = await tx.refreshToken.create({
++        data: {
++          userId: stored.userId,
++          familyId: stored.familyId,
++          tokenHash: nextTokenHash,
++          expiresAt,
++        },
++      });
++      await tx.refreshToken.update({
++        where: { id: stored.id },
++        data: {
++          revokedAt: new Date(),
++          replacedById: nextRecord.id,
++        },
++      });
++    });
++
++    const userRole = stored.user.role as unknown as Role;
++    const accessToken = await this.signAccessToken(stored.user.id, userRole, null);
++    const expiresIn = this.getAccessTtlSeconds();
++
++    return {
++      accessToken,
++      refreshToken: nextRawToken,
++      expiresIn,
++      user: this.serializeUser(stored.user),
++    };
++  }
++
++  async logout(userId: string, refreshToken?: string, ip?: string | null) {
++    if (refreshToken) {
++      const tokenHash = sha256Hex(refreshToken);
++      const found = await this.prisma.refreshToken.findUnique({
++        where: { tokenHash },
++      });
++      if (found && found.userId === userId) {
++        await this.prisma.refreshToken.updateMany({
++          where: { familyId: found.familyId, revokedAt: null },
++          data: { revokedAt: new Date() },
++        });
++      }
++    } else {
++      await this.prisma.refreshToken.updateMany({
++        where: { userId, revokedAt: null },
++        data: { revokedAt: new Date() },
++      });
++    }
++
++    await this.auditService.log(this.prisma, {
++      actorId: userId,
++      actorRole: null,
++      action: 'AUTH_LOGOUT',
++      entityType: 'User',
++      entityId: userId,
++      ip,
++    });
++  }
++
++  async getMe(currentUser: AuthUser) {
++    const user = await this.prisma.user.findUniqueOrThrow({
++      where: { id: currentUser.id },
++      include: { communeScopes: { select: { communeId: true } } },
++    });
++    return {
++      ...this.serializeUser(user),
++      communeScopeIds: currentUser.communeScopeIds,
++    };
++  }
++
++  async updateMe(currentUser: AuthUser, dto: UpdateMeDto) {
++    const updated = await this.prisma.user.update({
++      where: { id: currentUser.id },
++      data: {
++        ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
++        ...(dto.email !== undefined
++          ? { email: dto.email.toLowerCase(), emailVerifiedAt: null }
++          : {}),
++        ...(dto.locale !== undefined ? { locale: dto.locale } : {}),
++      },
++      include: { communeScopes: { select: { communeId: true } } },
++    });
++    return this.serializeUser(updated);
++  }
++
++  private async issueSession(
++    user: User & { communeScopes?: Array<{ communeId: number }> },
++    mfaVerifiedAt: number | null,
++  ) {
++    const userRole = user.role as unknown as Role;
++    const accessToken = await this.signAccessToken(user.id, userRole, mfaVerifiedAt);
++    const rawRefreshToken = randomBytes(40).toString('hex');
++    const refreshSeconds = this.getRefreshTtlSeconds();
++
++    await this.prisma.refreshToken.create({
++      data: {
++        userId: user.id,
++        familyId: randomUUID(),
++        tokenHash: sha256Hex(rawRefreshToken),
++        expiresAt: new Date(Date.now() + refreshSeconds * 1000),
++      },
++    });
++
++    return {
++      accessToken,
++      refreshToken: rawRefreshToken,
++      expiresIn: this.getAccessTtlSeconds(),
++      user: this.serializeUser(user),
++    };
++  }
++
++  private async signAccessToken(
++    userId: string,
++    role: Role,
++    mfaVerifiedAt: number | null,
++  ): Promise<string> {
++    const expiresIn = this.getAccessTtlSeconds();
++    const payload: JwtPayload = {
++      sub: userId,
++      role,
++      type: 'access',
++      ...(mfaVerifiedAt ? { mfaVerifiedAt } : {}),
++    };
++    return this.jwtService.signAsync(payload, {
++      secret: this.configService.getOrThrow<string>('JWT_SECRET'),
++      expiresIn,
++    });
++  }
++
++  private getAccessTtlSeconds(): number {
++    return parseDurationToSeconds(this.configService.get<string>('JWT_EXPIRES_IN', '1h'), 3600);
++  }
++
++  private getRefreshTtlSeconds(): number {
++    return parseDurationToSeconds(
++      this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '7d'),
++      7 * 86400,
++    );
++  }
++
++  private serializeUser(user: User & { communeScopes?: Array<{ communeId: number }> }) {
++    return {
++      id: user.id,
++      role: user.role as unknown as Role,
++      fullName: user.fullName,
++      phone: user.phone,
++      email: user.email,
++      locale: user.locale,
++      communeId: user.communeId,
++      laboratoireId: user.laboratoireId,
++      mfaEnabled: user.mfaEnabled,
++    };
++  }
++}
+diff --git a/backend/src/modules/auth/dto/auth.dto.ts b/backend/src/modules/auth/dto/auth.dto.ts
+new file mode 100644
+index 0000000..f324e2c
+--- /dev/null
++++ b/backend/src/modules/auth/dto/auth.dto.ts
+@@ -0,0 +1,106 @@
++import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
++import { AuthCodePurpose } from '@aquasafe/shared';
++import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, MinLength } from 'class-validator';
++
++const OTP_PURPOSES = [AuthCodePurpose.LOGIN, AuthCodePurpose.REGISTER] as const;
++
++export class OtpRequestDto {
++  @ApiProperty({ example: '+237670000000' })
++  @IsString()
++  @MinLength(8)
++  phone: string;
++
++  @ApiPropertyOptional({
++    enum: OTP_PURPOSES,
++    default: AuthCodePurpose.LOGIN,
++  })
++  @IsOptional()
++  @IsIn(OTP_PURPOSES)
++  purpose: AuthCodePurpose = AuthCodePurpose.LOGIN;
++
++  @ApiPropertyOptional({ example: 'Jean Dupont' })
++  @IsOptional()
++  @IsString()
++  @MinLength(2)
++  fullName?: string;
++}
++
++export class OtpVerifyDto {
++  @ApiProperty({ example: '+237670000000' })
++  @IsString()
++  @MinLength(8)
++  phone: string;
++
++  @ApiProperty({ minLength: 6, maxLength: 6, example: '123456' })
++  @IsString()
++  @Length(6, 6)
++  code: string;
++}
++
++export class StaffLoginDto {
++  @ApiProperty({ description: 'Email or phone', example: 'agent@aquasafe.cm' })
++  @IsString()
++  @MinLength(3)
++  identifier: string;
++
++  @ApiProperty()
++  @IsString()
++  @MinLength(6)
++  password: string;
++}
++
++export class Verify2faDto {
++  @ApiProperty()
++  @IsString()
++  @MinLength(10)
++  mfaToken: string;
++
++  @ApiProperty({ example: '123456' })
++  @IsString()
++  @MinLength(6)
++  code: string;
++
++  @ApiPropertyOptional({ default: false })
++  @IsOptional()
++  @IsBoolean()
++  isBackupCode?: boolean = false;
++}
++
++export class Confirm2faDto {
++  @ApiProperty({ minLength: 6, maxLength: 6, example: '123456' })
++  @IsString()
++  @Length(6, 6)
++  code: string;
++}
++
++export class RefreshTokenDto {
++  @ApiProperty()
++  @IsString()
++  @MinLength(16)
++  refreshToken: string;
++}
++
++export class LogoutDto {
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsString()
++  refreshToken?: string;
++}
++
++export class UpdateMeDto {
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsString()
++  @MinLength(2)
++  fullName?: string;
++
++  @ApiPropertyOptional()
++  @IsOptional()
++  @IsEmail()
++  email?: string;
++
++  @ApiPropertyOptional({ enum: ['fr', 'en'] })
++  @IsOptional()
++  @IsIn(['fr', 'en'])
++  locale?: 'fr' | 'en';
++}
+diff --git a/backend/src/modules/auth/sms/console-sms.provider.ts b/backend/src/modules/auth/sms/console-sms.provider.ts
+new file mode 100644
+index 0000000..0adaeaf
+--- /dev/null
++++ b/backend/src/modules/auth/sms/console-sms.provider.ts
+@@ -0,0 +1,17 @@
++import { Injectable, Logger } from '@nestjs/common';
++import { SmsProvider } from './sms-provider.interface';
++
++@Injectable()
++export class ConsoleSmsProvider implements SmsProvider {
++  private readonly logger = new Logger(ConsoleSmsProvider.name);
++
++  async send(phone: string, message: string): Promise<void> {
++    const maskedPhone = phone.length > 4 ? `***${phone.slice(-4)}` : '[REDACTED]';
++    // Dev/pilot fallback when no SMS gateway is contracted (D1). Never log OTP in production.
++    if (process.env.NODE_ENV !== 'production') {
++      this.logger.log(`[DEV SMS -> ${maskedPhone}] ${message}`);
++    } else {
++      this.logger.warn(`SMS provider in console fallback mode; message queued for ${maskedPhone}`);
++    }
++  }
++}
+diff --git a/backend/src/modules/auth/sms/sms-provider.interface.ts b/backend/src/modules/auth/sms/sms-provider.interface.ts
+new file mode 100644
+index 0000000..c35b9dc
+--- /dev/null
++++ b/backend/src/modules/auth/sms/sms-provider.interface.ts
+@@ -0,0 +1,5 @@
++export const SMS_PROVIDER = Symbol('SMS_PROVIDER');
++
++export interface SmsProvider {
++  send(phone: string, message: string): Promise<void>;
++}
+-- 
+2.34.1
+

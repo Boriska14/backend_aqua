@@ -1,0 +1,1054 @@
+From a951232680e928cf378461f19aa390c02956ae39 Mon Sep 17 00:00:00 2001
+From: AquaSafe Integration <integration@aquasafe.cm>
+Date: Wed, 2 Dec 2026 12:28:21 +0000
+Subject: [PATCH] test(auth): add comprehensive unit and e2e authentication
+ test suites
+
+---
+ .../src/common/guards/jwt-auth.guard.spec.ts  |  32 +
+ backend/src/modules/auth/auth.service.spec.ts | 300 ++++++++-
+ backend/test/auth.e2e-spec.ts                 | 620 ++++++++++++++++++
+ 3 files changed, 930 insertions(+), 22 deletions(-)
+ create mode 100644 backend/src/common/guards/jwt-auth.guard.spec.ts
+ create mode 100644 backend/test/auth.e2e-spec.ts
+
+diff --git a/backend/src/common/guards/jwt-auth.guard.spec.ts b/backend/src/common/guards/jwt-auth.guard.spec.ts
+new file mode 100644
+index 0000000..dd03c18
+--- /dev/null
++++ b/backend/src/common/guards/jwt-auth.guard.spec.ts
+@@ -0,0 +1,32 @@
++import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
++import { Reflector } from '@nestjs/core';
++import { JwtAuthGuard } from './jwt-auth.guard';
++
++describe('JwtAuthGuard', () => {
++  it('bypasses Passport for @Public() routes', () => {
++    const reflector = {
++      getAllAndOverride: jest.fn().mockReturnValue(true),
++    } as unknown as Reflector;
++    const guard = new JwtAuthGuard(reflector);
++
++    const ctx = {
++      getHandler: () => ({}),
++      getClass: () => ({}),
++    } as unknown as ExecutionContext;
++
++    expect(guard.canActivate(ctx)).toBe(true);
++  });
++
++  it('throws UnauthorizedException when Passport returns no user or an error', () => {
++    const reflector = {
++      getAllAndOverride: jest.fn().mockReturnValue(false),
++    } as unknown as Reflector;
++    const guard = new JwtAuthGuard(reflector);
++
++    expect(() => guard.handleRequest(null, null)).toThrow(UnauthorizedException);
++    expect(() => guard.handleRequest(new Error('bad jwt'), null)).toThrow(UnauthorizedException);
++
++    const validUser = { id: 'u-1' };
++    expect(guard.handleRequest(null, validUser)).toBe(validUser);
++  });
++});
+diff --git a/backend/src/modules/auth/auth.service.spec.ts b/backend/src/modules/auth/auth.service.spec.ts
+index d802532..72310eb 100644
+--- a/backend/src/modules/auth/auth.service.spec.ts
++++ b/backend/src/modules/auth/auth.service.spec.ts
+@@ -1,22 +1,24 @@
+-import { HttpException, UnauthorizedException } from '@nestjs/common';
++import { ConflictException, HttpException, UnauthorizedException } from '@nestjs/common';
+ import { ConfigService } from '@nestjs/config';
+ import { JwtService } from '@nestjs/jwt';
+ import { AuthCodePurpose, Role } from '@aquasafe/shared';
+ import { UserStatus } from '@prisma/client';
+-import { sha256Hex } from '../../common/utils/crypto.util';
++import { authenticator } from 'otplib';
++import { encryptAes256Gcm, sha256Hex } from '../../common/utils/crypto.util';
+ import { hashPassword } from '../../common/utils/password.util';
+ import { PrismaService } from '../../prisma/prisma.service';
+ import { AuditService } from '../audit/audit.service';
+ import { AuthService } from './auth.service';
+ import { SmsProvider } from './sms/sms-provider.interface';
+ 
+-describe('AuthService (register/login/refresh/logout)', () => {
++describe('AuthService (EF-02, EF-03 full unit coverage)', () => {
++  const TOTP_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+   const configValues: Record<string, unknown> = {
+     JWT_SECRET: 'test-jwt-secret-at-least-32-characters-long',
+     JWT_REFRESH_SECRET: 'test-jwt-refresh-secret-at-least-32-chars',
+     JWT_EXPIRES_IN: '1h',
+     JWT_REFRESH_EXPIRES_IN: '7d',
+-    TOTP_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
++    TOTP_ENCRYPTION_KEY: TOTP_KEY,
+     TOTP_APP_NAME: 'AquaSafe Cameroun',
+   };
+ 
+@@ -33,6 +35,10 @@ describe('AuthService (register/login/refresh/logout)', () => {
+     log: jest.fn().mockResolvedValue(undefined),
+   } as unknown as AuditService;
+ 
++  beforeEach(() => {
++    jest.clearAllMocks();
++  });
++
+   it('blocks OTP requests after 3 per hour per phone (EF-02)', async () => {
+     const prisma = {
+       userAuthCode: {
+@@ -50,8 +56,177 @@ describe('AuthService (register/login/refresh/logout)', () => {
+     ).rejects.toThrow(HttpException);
+   });
+ 
+-  it('requires MFA challenge when staff user has TOTP enabled (EF-03)', async () => {
++  it('creates PENDING PROPRIETAIRE on REGISTER OTP and activates account on verifyOtp', async () => {
++    let sentCode = '';
++    const capturingSms: SmsProvider = {
++      send: jest.fn(async (_phone: string, message: string) => {
++        const match = /(\d{6})/.exec(message);
++        if (match) sentCode = match[1];
++      }),
++    };
++
++    const state: {
++      user: Record<string, unknown> | null;
++      otp: Record<string, unknown> | null;
++    } = { user: null, otp: null };
++
++    const prisma = {
++      userAuthCode: {
++        count: jest.fn().mockResolvedValue(0),
++        create: jest.fn(async ({ data }) => {
++          state.otp = { id: 'otp-1', attempts: 0, consumedAt: null, ...data };
++          return state.otp;
++        }),
++        findFirst: jest.fn(async () => state.otp),
++        update: jest.fn(async ({ data }) => {
++          if (state.otp) Object.assign(state.otp, data);
++          return state.otp;
++        }),
++      },
++      user: {
++        findUnique: jest.fn(async () => state.user),
++        update: jest.fn(async ({ data }) => {
++          if (state.user) Object.assign(state.user, data);
++          return state.user;
++        }),
++      },
++      refreshToken: {
++        create: jest.fn().mockResolvedValue({ id: 'rt-1' }),
++      },
++      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
++        cb({
++          user: {
++            create: jest.fn(async ({ data }) => {
++              state.user = { id: 'owner-new', communeScopes: [], ...data };
++              return state.user;
++            }),
++            findUnique: jest.fn(async () => state.user),
++            update: jest.fn(async ({ data }) => {
++              if (state.user) Object.assign(state.user, data);
++              return state.user;
++            }),
++          },
++          userAuthCode: {
++            update: jest.fn(async ({ data }) => {
++              if (state.otp) Object.assign(state.otp, data);
++              return state.otp;
++            }),
++          },
++        }),
++      ),
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, capturingSms);
++
++    await expect(
++      service.requestOtp({
++        phone: '670000011',
++        purpose: AuthCodePurpose.REGISTER,
++        fullName: 'Paul Mbarga',
++      }),
++    ).resolves.toEqual({ accepted: true });
++
++    expect(sentCode).toMatch(/^\d{6}$/);
++    expect(state.user?.status).toBe(UserStatus.PENDING);
++
++    const session = await service.verifyOtp({
++      phone: '+237670000011',
++      code: sentCode,
++    });
++
++    expect(session.accessToken).toEqual(expect.any(String));
++    expect(session.refreshToken).toEqual(expect.any(String));
++    expect(session.user.role).toBe(Role.PROPRIETAIRE);
++    expect(state.user?.status).toBe(UserStatus.ACTIVE);
++  });
++
++  it('increments OTP attempts and rejects after 5 failed attempts', async () => {
++    const update = jest.fn().mockResolvedValue({});
++    const prisma = {
++      userAuthCode: {
++        findFirst: jest.fn().mockResolvedValue({
++          id: 'otp-2',
++          phone: '+237670000022',
++          codeHash: sha256Hex('+237670000022:999999'),
++          attempts: 4,
++          consumedAt: null,
++          expiresAt: new Date(Date.now() + 60_000),
++        }),
++        update,
++      },
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
++    await expect(service.verifyOtp({ phone: '+237670000022', code: '000000' })).rejects.toThrow(
++      UnauthorizedException,
++    );
++    expect(update).toHaveBeenCalledWith({
++      where: { id: 'otp-2' },
++      data: { attempts: { increment: 1 } },
++    });
++
++    (prisma.userAuthCode.findFirst as jest.Mock).mockResolvedValueOnce({
++      id: 'otp-2',
++      attempts: 5,
++    });
++    await expect(service.verifyOtp({ phone: '+237670000022', code: '999999' })).rejects.toThrow(
++      UnauthorizedException,
++    );
++  });
++
++  it('locks staff account at 5th failed login and rejects locked users with HTTP 423', async () => {
++    const passwordHash = await hashPassword('CorrectPass123!');
++    const update = jest.fn().mockResolvedValue({});
++    const prisma = {
++      user: {
++        findFirst: jest.fn().mockResolvedValue({
++          id: 'staff-1',
++          role: Role.AGENT_COMMUNAL,
++          status: UserStatus.ACTIVE,
++          passwordHash,
++          failedLogins: 4,
++          lockedUntil: null,
++          mfaEnabled: false,
++          communeScopes: [],
++        }),
++        update,
++      },
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
++
++    await expect(
++      service.staffLogin({ identifier: 'staff@aquasafe.cm', password: 'WrongPassword' }),
++    ).rejects.toThrow(UnauthorizedException);
++
++    expect(update).toHaveBeenCalledWith(
++      expect.objectContaining({
++        data: expect.objectContaining({
++          failedLogins: 5,
++          lockedUntil: expect.any(Date),
++        }),
++      }),
++    );
++
++    (prisma.user.findFirst as jest.Mock).mockResolvedValueOnce({
++      id: 'staff-1',
++      status: UserStatus.ACTIVE,
++      passwordHash,
++      lockedUntil: new Date(Date.now() + 60_000),
++    });
++
++    await expect(
++      service.staffLogin({ identifier: 'staff@aquasafe.cm', password: 'CorrectPass123!' }),
++    ).rejects.toThrow(HttpException);
++  });
++
++  it('requires MFA challenge for mandatory 2FA roles and verifies real TOTP & backup codes', async () => {
+     const passwordHash = await hashPassword('StrongPass123!');
++    const secret = authenticator.generateSecret();
++    const enc = encryptAes256Gcm(secret, TOTP_KEY);
++    const backupPlain = 'AABBCCDDEE';
++    const backupHash = await hashPassword(backupPlain);
++
+     const prisma = {
+       user: {
+         findFirst: jest.fn().mockResolvedValue({
+@@ -67,51 +242,132 @@ describe('AuthService (register/login/refresh/logout)', () => {
+           lockedUntil: null,
+           communeScopes: [],
+         }),
++        findUnique: jest.fn().mockResolvedValue({
++          id: 'minee-1',
++          role: Role.MINEE,
++          status: UserStatus.ACTIVE,
++          fullName: 'Inspecteur MINEE',
++          phone: '+237670000010',
++          email: 'minee@aquasafe.cm',
++          mfaEnabled: true,
++          totpSecret: {
++            encryptedSecret: enc.encryptedSecret,
++            iv: enc.iv,
++            authTag: enc.authTag,
++            confirmedAt: new Date(),
++          },
++          communeScopes: [],
++        }),
+         update: jest.fn().mockResolvedValue({}),
+       },
++      backupCode: {
++        findMany: jest.fn().mockResolvedValue([{ id: 'bc-1', codeHash: backupHash }]),
++      },
++      refreshToken: {
++        create: jest.fn().mockResolvedValue({ id: 'rt-mfa' }),
++      },
++      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
++        cb({
++          user: { update: jest.fn().mockResolvedValue({}) },
++          backupCode: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
++        }),
++      ),
+     } as unknown as PrismaService;
+ 
+     const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
+ 
+-    const res = await service.staffLogin({
++    const loginRes = await service.staffLogin({
+       identifier: 'minee@aquasafe.cm',
+       password: 'StrongPass123!',
+     });
++    expect(loginRes).toMatchObject({ mfaRequired: true, mfaEnrolled: true });
++    const mfaToken = (loginRes as { mfaToken: string }).mfaToken;
++
++    const totpCode = authenticator.generate(secret);
++    const totpSession = await service.verify2fa({ mfaToken, code: totpCode });
++    expect(totpSession.accessToken).toEqual(expect.any(String));
+ 
+-    expect(res).toMatchObject({
+-      mfaRequired: true,
+-      mfaEnrolled: true,
++    const backupSession = await service.verify2fa({
++      mfaToken,
++      code: backupPlain.toLowerCase(),
++      isBackupCode: true,
+     });
+-    expect(typeof (res as { mfaToken: string }).mfaToken).toBe('string');
++    expect(backupSession.accessToken).toEqual(expect.any(String));
++  });
++
++  it('rejects enroll2fa if MFA is already enabled', async () => {
++    const prisma = {
++      user: {
++        findUnique: jest.fn().mockResolvedValue({ id: 'u-1', mfaEnabled: true }),
++      },
++    } as unknown as PrismaService;
++
++    const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
++    await expect(service.enroll2fa('u-1')).rejects.toThrow(ConflictException);
+   });
+ 
+-  it('revokes entire refresh token family on reuse detection', async () => {
+-    const rawRefresh = 'reused-refresh-token-value';
++  it('rotates valid refresh token and revokes family on reuse detection', async () => {
++    const rawRefresh = 'valid-refresh-token-value-123456';
+     const tokenHash = sha256Hex(rawRefresh);
+     const updateMany = jest.fn().mockResolvedValue({ count: 2 });
++    const create = jest.fn().mockResolvedValue({ id: 'rt-2' });
++    const update = jest.fn().mockResolvedValue({});
+ 
+     const prisma = {
+       refreshToken: {
+-        findUnique: jest.fn().mockResolvedValue({
+-          id: 'rt-1',
+-          userId: 'user-1',
+-          familyId: 'fam-1',
+-          tokenHash,
+-          revokedAt: new Date(Date.now() - 1000),
+-          expiresAt: new Date(Date.now() + 86400000),
+-          user: { id: 'user-1', role: Role.PROPRIETAIRE },
+-        }),
++        findUnique: jest
++          .fn()
++          .mockResolvedValueOnce({
++            id: 'rt-1',
++            userId: 'user-1',
++            familyId: 'fam-1',
++            tokenHash,
++            revokedAt: null,
++            expiresAt: new Date(Date.now() + 86400000),
++            user: {
++              id: 'user-1',
++              role: Role.PROPRIETAIRE,
++              status: UserStatus.ACTIVE,
++              fullName: 'Owner',
++              phone: '+237670000001',
++              email: null,
++              locale: 'fr',
++              communeId: null,
++              laboratoireId: null,
++              mfaEnabled: false,
++            },
++          })
++          .mockResolvedValueOnce({
++            id: 'rt-1',
++            userId: 'user-1',
++            familyId: 'fam-1',
++            tokenHash,
++            revokedAt: new Date(Date.now() - 1000),
++            expiresAt: new Date(Date.now() + 86400000),
++            user: { id: 'user-1', role: Role.PROPRIETAIRE },
++          }),
+         updateMany,
+       },
+       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+         cb({
+-          refreshToken: { updateMany },
++          refreshToken: { create, update, updateMany },
+         }),
+       ),
+     } as unknown as PrismaService;
+ 
+     const service = new AuthService(prisma, jwtService, configService, auditService, smsProvider);
+ 
++    const rotated = await service.refresh(rawRefresh);
++    expect(rotated.accessToken).toEqual(expect.any(String));
++    expect(rotated.refreshToken).not.toBe(rawRefresh);
++    expect(create).toHaveBeenCalled();
++    expect(update).toHaveBeenCalledWith(
++      expect.objectContaining({
++        where: { id: 'rt-1' },
++        data: expect.objectContaining({ replacedById: 'rt-2' }),
++      }),
++    );
++
+     await expect(service.refresh(rawRefresh)).rejects.toThrow(UnauthorizedException);
+     expect(updateMany).toHaveBeenCalledWith(
+       expect.objectContaining({
+diff --git a/backend/test/auth.e2e-spec.ts b/backend/test/auth.e2e-spec.ts
+new file mode 100644
+index 0000000..2df473a
+--- /dev/null
++++ b/backend/test/auth.e2e-spec.ts
+@@ -0,0 +1,620 @@
++process.env.NODE_ENV = 'test';
++process.env.PORT = '3000';
++process.env.API_PREFIX = '/api/v1';
++process.env.CORS_ORIGINS = 'http://localhost:4200';
++process.env.LOG_LEVEL = 'silent';
++process.env.DEFAULT_LOCALE = 'fr';
++process.env.DATABASE_URL = 'postgresql://aquasafe:aquasafe@localhost:5432/aquasafe_test';
++process.env.JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
++process.env.JWT_EXPIRES_IN = '1h';
++process.env.JWT_REFRESH_SECRET = 'test-jwt-refresh-secret-at-least-32-chars';
++process.env.JWT_REFRESH_EXPIRES_IN = '7d';
++process.env.IP_HASH_SALT = 'test-ip-hash-salt-min-16';
++process.env.TOTP_ENCRYPTION_KEY =
++  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
++process.env.TOTP_APP_NAME = 'AquaSafe Cameroun';
++process.env.PUBLIC_PORTAL_URL = 'https://aquasafe.cm/v';
++
++import { INestApplication, ValidationPipe } from '@nestjs/common';
++import { Test, TestingModule } from '@nestjs/testing';
++import { Role } from '@aquasafe/shared';
++import { AuthCodePurpose, UserStatus } from '@prisma/client';
++import { randomUUID } from 'crypto';
++import { authenticator } from 'otplib';
++import * as request from 'supertest';
++import { AppModule } from '../src/app.module';
++import { ProblemDetailsFilter } from '../src/common/filters/problem-details.filter';
++import { I18nService } from '../src/common/i18n/i18n.service';
++import { hashPassword } from '../src/common/utils/password.util';
++import { EMAIL_PROVIDER } from '../src/modules/auth/email/email-provider.interface';
++import { SMS_PROVIDER } from '../src/modules/auth/sms/sms-provider.interface';
++import { PrismaService } from '../src/prisma/prisma.service';
++
++interface MemUser {
++  id: string;
++  role: Role;
++  status: UserStatus;
++  fullName: string;
++  phone: string;
++  email: string | null;
++  emailVerifiedAt: Date | null;
++  passwordHash: string | null;
++  locale: string;
++  communeId: number | null;
++  laboratoireId: string | null;
++  organisationId: string | null;
++  habilitationUntil: Date | null;
++  mfaEnabled: boolean;
++  mustChangePassword: boolean;
++  failedLogins: number;
++  lockedUntil: Date | null;
++  lastLoginAt: Date | null;
++  communeScopes: Array<{ communeId: number }>;
++  totpSecret: {
++    id: string;
++    userId: string;
++    encryptedSecret: string;
++    iv: string;
++    authTag: string;
++    confirmedAt: Date | null;
++  } | null;
++}
++
++interface MemAuthCode {
++  id: string;
++  userId: string | null;
++  phone: string | null;
++  email: string | null;
++  codeHash: string;
++  purpose: AuthCodePurpose;
++  attempts: number;
++  expiresAt: Date;
++  consumedAt: Date | null;
++  createdAt: Date;
++}
++
++interface MemRefreshToken {
++  id: string;
++  userId: string;
++  familyId: string;
++  tokenHash: string;
++  expiresAt: Date;
++  revokedAt: Date | null;
++  replacedById: string | null;
++}
++
++describe('Auth End-to-End Flows (e2e)', () => {
++  let app: INestApplication;
++  const sentSms: Array<{ phone: string; message: string }> = [];
++  const sentEmails: Array<{ email: string; subject: string; body: string }> = [];
++
++  const users: MemUser[] = [];
++  const authCodes: MemAuthCode[] = [];
++  const refreshTokens: MemRefreshToken[] = [];
++  const backupCodes: Array<{ id: string; userId: string; codeHash: string; usedAt: Date | null }> =
++    [];
++
++  const prismaMock = {
++    ping: jest.fn().mockResolvedValue(true),
++    $connect: jest.fn(),
++    $disconnect: jest.fn(),
++    $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
++    auditLog: {
++      create: jest.fn().mockResolvedValue({ seq: 1n }),
++      findMany: jest.fn().mockResolvedValue([]),
++      count: jest.fn().mockResolvedValue(0),
++    },
++    user: {
++      findUnique: jest.fn(
++        async ({ where }: { where: { id?: string; phone?: string; email?: string } }) => {
++          if (where.id) return users.find((u) => u.id === where.id) ?? null;
++          if (where.phone) return users.find((u) => u.phone === where.phone) ?? null;
++          if (where.email) return users.find((u) => u.email === where.email) ?? null;
++          return null;
++        },
++      ),
++      findUniqueOrThrow: jest.fn(async ({ where }: { where: { id: string } }) => {
++        const u = users.find((x) => x.id === where.id);
++        if (!u) throw new Error('User not found');
++        return u;
++      }),
++      findFirst: jest.fn(
++        async ({ where }: { where: { OR?: Array<{ email?: string; phone?: string }> } }) => {
++          const clauses = where.OR ?? [];
++          return (
++            users.find((u) =>
++              clauses.some(
++                (c) => (c.email && u.email === c.email) || (c.phone && u.phone === c.phone),
++              ),
++            ) ?? null
++          );
++        },
++      ),
++      create: jest.fn(async ({ data }: { data: Partial<MemUser> }) => {
++        const u: MemUser = {
++          id: randomUUID(),
++          role: (data.role as Role) ?? Role.PROPRIETAIRE,
++          status: (data.status as UserStatus) ?? UserStatus.PENDING,
++          fullName: data.fullName ?? 'Propriétaire',
++          phone: data.phone!,
++          email: data.email ?? null,
++          emailVerifiedAt: null,
++          passwordHash: data.passwordHash ?? null,
++          locale: data.locale ?? 'fr',
++          communeId: data.communeId ?? null,
++          laboratoireId: null,
++          organisationId: null,
++          habilitationUntil: null,
++          mfaEnabled: data.mfaEnabled ?? false,
++          mustChangePassword: data.mustChangePassword ?? false,
++          failedLogins: 0,
++          lockedUntil: null,
++          lastLoginAt: null,
++          communeScopes: [],
++          totpSecret: null,
++        };
++        users.push(u);
++        return u;
++      }),
++      update: jest.fn(
++        async ({ where, data }: { where: { id: string }; data: Partial<MemUser> }) => {
++          const u = users.find((x) => x.id === where.id);
++          if (!u) throw new Error('User not found');
++          Object.assign(u, data);
++          return u;
++        },
++      ),
++    },
++    userAuthCode: {
++      count: jest.fn(
++        async ({
++          where,
++        }: {
++          where: {
++            phone?: string;
++            email?: string;
++            purpose?: AuthCodePurpose;
++            createdAt?: { gte: Date };
++          };
++        }) => {
++          return authCodes.filter((c) => {
++            if (where.phone && c.phone !== where.phone) return false;
++            if (where.email && c.email !== where.email) return false;
++            if (where.purpose && c.purpose !== where.purpose) return false;
++            if (where.createdAt?.gte && c.createdAt < where.createdAt.gte) return false;
++            return true;
++          }).length;
++        },
++      ),
++      create: jest.fn(async ({ data }: { data: Partial<MemAuthCode> }) => {
++        const row: MemAuthCode = {
++          id: randomUUID(),
++          userId: data.userId ?? null,
++          phone: data.phone ?? null,
++          email: data.email ?? null,
++          codeHash: data.codeHash!,
++          purpose: data.purpose!,
++          attempts: 0,
++          expiresAt: data.expiresAt!,
++          consumedAt: null,
++          createdAt: new Date(),
++        };
++        authCodes.push(row);
++        return row;
++      }),
++      findFirst: jest.fn(
++        async ({
++          where,
++          include,
++        }: {
++          where: {
++            phone?: string;
++            email?: string;
++            codeHash?: string;
++            purpose?: AuthCodePurpose | { in: AuthCodePurpose[] };
++            consumedAt?: null;
++            expiresAt?: { gt: Date };
++          };
++          include?: { user?: boolean };
++        }) => {
++          const matches = authCodes.filter((c) => {
++            if (where.phone && c.phone !== where.phone) return false;
++            if (where.email && c.email !== where.email) return false;
++            if (where.codeHash && c.codeHash !== where.codeHash) return false;
++            if (where.consumedAt === null && c.consumedAt !== null) return false;
++            if (where.expiresAt?.gt && c.expiresAt <= where.expiresAt.gt) return false;
++            if (where.purpose) {
++              if (typeof where.purpose === 'object' && 'in' in where.purpose) {
++                if (!where.purpose.in.includes(c.purpose)) return false;
++              } else if (c.purpose !== where.purpose) {
++                return false;
++              }
++            }
++            return true;
++          });
++          const found = matches[matches.length - 1] ?? null;
++          if (!found) return null;
++          if (include?.user) {
++            return { ...found, user: users.find((u) => u.id === found.userId) ?? null };
++          }
++          return found;
++        },
++      ),
++      update: jest.fn(
++        async ({
++          where,
++          data,
++        }: {
++          where: { id: string };
++          data: { consumedAt?: Date; attempts?: { increment: number } };
++        }) => {
++          const c = authCodes.find((x) => x.id === where.id);
++          if (c) {
++            if (data.consumedAt) c.consumedAt = data.consumedAt;
++            if (data.attempts?.increment) c.attempts += data.attempts.increment;
++          }
++          return c;
++        },
++      ),
++      updateMany: jest.fn(
++        async ({
++          where,
++          data,
++        }: {
++          where: { id?: string; userId?: string; purpose?: AuthCodePurpose; consumedAt?: null };
++          data: { consumedAt: Date };
++        }) => {
++          let count = 0;
++          for (const c of authCodes) {
++            if (where.id && c.id !== where.id) continue;
++            if (where.userId && c.userId !== where.userId) continue;
++            if (where.purpose && c.purpose !== where.purpose) continue;
++            if (where.consumedAt === null && c.consumedAt !== null) continue;
++            c.consumedAt = data.consumedAt;
++            count++;
++          }
++          return { count };
++        },
++      ),
++    },
++    totpSecret: {
++      upsert: jest.fn(
++        async ({
++          where,
++          create,
++          update,
++        }: {
++          where: { userId: string };
++          create: { userId: string; encryptedSecret: string; iv: string; authTag: string };
++          update: { encryptedSecret: string; iv: string; authTag: string; confirmedAt: null };
++        }) => {
++          const u = users.find((x) => x.id === where.userId);
++          if (!u) throw new Error('User not found');
++          if (!u.totpSecret) {
++            u.totpSecret = { id: randomUUID(), ...create, confirmedAt: null };
++          } else {
++            Object.assign(u.totpSecret, update);
++          }
++          return u.totpSecret;
++        },
++      ),
++      update: jest.fn(
++        async ({ where, data }: { where: { userId: string }; data: { confirmedAt: Date } }) => {
++          const u = users.find((x) => x.id === where.userId);
++          if (u?.totpSecret) u.totpSecret.confirmedAt = data.confirmedAt;
++          return u?.totpSecret;
++        },
++      ),
++    },
++    backupCode: {
++      deleteMany: jest.fn(async ({ where }: { where: { userId: string } }) => {
++        for (let i = backupCodes.length - 1; i >= 0; i--) {
++          if (backupCodes[i].userId === where.userId) backupCodes.splice(i, 1);
++        }
++        return { count: 0 };
++      }),
++      createMany: jest.fn(
++        async ({ data }: { data: Array<{ userId: string; codeHash: string }> }) => {
++          for (const item of data) {
++            backupCodes.push({
++              id: randomUUID(),
++              userId: item.userId,
++              codeHash: item.codeHash,
++              usedAt: null,
++            });
++          }
++          return { count: data.length };
++        },
++      ),
++      findMany: jest.fn(async ({ where }: { where: { userId: string; usedAt: null } }) =>
++        backupCodes.filter((b) => b.userId === where.userId && b.usedAt === null),
++      ),
++      updateMany: jest.fn(
++        async ({
++          where,
++          data,
++        }: {
++          where: { id: string; usedAt: null };
++          data: { usedAt: Date };
++        }) => {
++          let count = 0;
++          for (const b of backupCodes) {
++            if (b.id === where.id && b.usedAt === null) {
++              b.usedAt = data.usedAt;
++              count++;
++            }
++          }
++          return { count };
++        },
++      ),
++    },
++    refreshToken: {
++      create: jest.fn(
++        async ({
++          data,
++        }: {
++          data: { userId: string; familyId: string; tokenHash: string; expiresAt: Date };
++        }) => {
++          const rt: MemRefreshToken = {
++            id: randomUUID(),
++            userId: data.userId,
++            familyId: data.familyId,
++            tokenHash: data.tokenHash,
++            expiresAt: data.expiresAt,
++            revokedAt: null,
++            replacedById: null,
++          };
++          refreshTokens.push(rt);
++          return rt;
++        },
++      ),
++      findUnique: jest.fn(async ({ where }: { where: { tokenHash: string } }) => {
++        const rt = refreshTokens.find((x) => x.tokenHash === where.tokenHash);
++        if (!rt) return null;
++        const user = users.find((u) => u.id === rt.userId);
++        return { ...rt, user };
++      }),
++      update: jest.fn(
++        async ({ where, data }: { where: { id: string }; data: Partial<MemRefreshToken> }) => {
++          const rt = refreshTokens.find((x) => x.id === where.id);
++          if (rt) Object.assign(rt, data);
++          return rt;
++        },
++      ),
++      updateMany: jest.fn(
++        async ({
++          where,
++          data,
++        }: {
++          where: { familyId?: string; userId?: string; revokedAt?: null };
++          data: { revokedAt: Date };
++        }) => {
++          let count = 0;
++          for (const rt of refreshTokens) {
++            if (where.familyId && rt.familyId !== where.familyId) continue;
++            if (where.userId && rt.userId !== where.userId) continue;
++            if (where.revokedAt === null && rt.revokedAt !== null) continue;
++            rt.revokedAt = data.revokedAt;
++            count++;
++          }
++          return { count };
++        },
++      ),
++    },
++  };
++
++  beforeAll(async () => {
++    const adminPasswordHash = await hashPassword('AdminPass123!');
++    users.push({
++      id: 'admin-e2e-1',
++      role: Role.ADMIN,
++      status: UserStatus.ACTIVE,
++      fullName: 'Admin E2E',
++      phone: '+237690000001',
++      email: 'admin.e2e@aquasafe.cm',
++      emailVerifiedAt: null,
++      passwordHash: adminPasswordHash,
++      locale: 'fr',
++      communeId: null,
++      laboratoireId: null,
++      organisationId: null,
++      habilitationUntil: null,
++      mfaEnabled: false,
++      mustChangePassword: false,
++      failedLogins: 0,
++      lockedUntil: null,
++      lastLoginAt: null,
++      communeScopes: [],
++      totpSecret: null,
++    });
++
++    const moduleFixture: TestingModule = await Test.createTestingModule({
++      imports: [AppModule],
++    })
++      .overrideProvider(PrismaService)
++      .useValue(prismaMock)
++      .overrideProvider(SMS_PROVIDER)
++      .useValue({
++        send: async (phone: string, message: string) => {
++          sentSms.push({ phone, message });
++        },
++      })
++      .overrideProvider(EMAIL_PROVIDER)
++      .useValue({
++        send: async (email: string, subject: string, body: string) => {
++          sentEmails.push({ email, subject, body });
++        },
++      })
++      .compile();
++
++    app = moduleFixture.createNestApplication();
++    app.setGlobalPrefix('api/v1');
++    app.useGlobalPipes(
++      new ValidationPipe({
++        whitelist: true,
++        forbidNonWhitelisted: true,
++        transform: true,
++        transformOptions: { enableImplicitConversion: false },
++      }),
++    );
++    app.useGlobalFilters(new ProblemDetailsFilter(app.get(I18nService)));
++    await app.init();
++  });
++
++  afterAll(async () => {
++    if (app) await app.close();
++  });
++
++  it('completes owner OTP register -> verify -> /me -> refresh -> logout -> reuse block', async () => {
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/otp/request')
++      .send({
++        phone: '+237677000100',
++        purpose: 'REGISTER',
++        fullName: 'Amina Bello',
++      })
++      .expect(202);
++
++    const sms = sentSms[sentSms.length - 1];
++    const otpCode = /(\d{6})/.exec(sms.message)![1];
++
++    const verifyRes = await request(app.getHttpServer())
++      .post('/api/v1/auth/otp/verify')
++      .send({ phone: '+237677000100', code: otpCode })
++      .expect(200);
++
++    expect(verifyRes.body.accessToken).toEqual(expect.any(String));
++    expect(verifyRes.body.user.role).toBe(Role.PROPRIETAIRE);
++
++    const meRes = await request(app.getHttpServer())
++      .get('/api/v1/me')
++      .set('Authorization', `Bearer ${verifyRes.body.accessToken}`)
++      .expect(200);
++    expect(meRes.body.fullName).toBe('Amina Bello');
++
++    await request(app.getHttpServer())
++      .patch('/api/v1/me')
++      .set('Authorization', `Bearer ${verifyRes.body.accessToken}`)
++      .send({ email: 'amina@aquasafe.cm', locale: 'en' })
++      .expect(200);
++
++    const refreshRes = await request(app.getHttpServer())
++      .post('/api/v1/auth/refresh')
++      .send({ refreshToken: verifyRes.body.refreshToken })
++      .expect(200);
++    expect(refreshRes.body.refreshToken).not.toBe(verifyRes.body.refreshToken);
++
++    // Reusing old refresh token triggers family revocation
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/refresh')
++      .send({ refreshToken: verifyRes.body.refreshToken })
++      .expect(401);
++
++    // Revoked family token must also fail
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/refresh')
++      .send({ refreshToken: refreshRes.body.refreshToken })
++      .expect(401);
++  });
++
++  it('completes staff login -> 2FA enroll -> confirm -> verify -> password forgot/reset -> email verify', async () => {
++    const login1 = await request(app.getHttpServer())
++      .post('/api/v1/auth/login')
++      .send({ identifier: 'admin.e2e@aquasafe.cm', password: 'AdminPass123!' })
++      .expect(200);
++
++    expect(login1.body).toMatchObject({ mfaRequired: true, mfaEnrolled: false });
++
++    const enrollRes = await request(app.getHttpServer())
++      .post('/api/v1/auth/2fa/enroll')
++      .set('Authorization', `Bearer ${login1.body.mfaToken}`)
++      .expect(200);
++
++    const confirmCode = authenticator.generate(enrollRes.body.secret);
++    const confirmRes = await request(app.getHttpServer())
++      .post('/api/v1/auth/2fa/confirm')
++      .set('Authorization', `Bearer ${login1.body.mfaToken}`)
++      .send({ code: confirmCode })
++      .expect(200);
++    expect(confirmRes.body.backupCodes).toHaveLength(10);
++
++    const verifyCode = authenticator.generate(enrollRes.body.secret);
++    const session = await request(app.getHttpServer())
++      .post('/api/v1/auth/2fa/verify')
++      .send({ mfaToken: login1.body.mfaToken, code: verifyCode })
++      .expect(200);
++
++    // Verify access to protected ADMIN route
++    await request(app.getHttpServer())
++      .get('/api/v1/audit-logs')
++      .set('Authorization', `Bearer ${session.body.accessToken}`)
++      .expect(200);
++
++    // Email verification flow
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/email/verify/request')
++      .set('Authorization', `Bearer ${session.body.accessToken}`)
++      .expect(202);
++
++    const verifyMail = sentEmails[sentEmails.length - 1];
++    const emailOtp = /(\d{6})/.exec(verifyMail.body)![1];
++
++    const verifyEmailRes = await request(app.getHttpServer())
++      .post('/api/v1/auth/email/verify/confirm')
++      .send({ email: 'admin.e2e@aquasafe.cm', code: emailOtp })
++      .expect(200);
++    expect(verifyEmailRes.body.verified).toBe(true);
++
++    // Forgot & reset password flow
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/password/forgot')
++      .send({ email: 'admin.e2e@aquasafe.cm' })
++      .expect(202);
++
++    const resetMail = sentEmails[sentEmails.length - 1];
++    const resetToken = /token=([a-f0-9]+)/.exec(resetMail.body)![1];
++
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/password/reset')
++      .send({ token: resetToken, newPassword: 'NewAdminPassword2026' })
++      .expect(200);
++
++    // Old refresh token is revoked after password reset
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/refresh')
++      .send({ refreshToken: session.body.refreshToken })
++      .expect(401);
++
++    // Old password rejected, new password accepted
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/login')
++      .send({ identifier: 'admin.e2e@aquasafe.cm', password: 'AdminPass123!' })
++      .expect(401);
++
++    const login2 = await request(app.getHttpServer())
++      .post('/api/v1/auth/login')
++      .send({ identifier: 'admin.e2e@aquasafe.cm', password: 'NewAdminPassword2026' })
++      .expect(200);
++    expect(login2.body).toMatchObject({ mfaRequired: true, mfaEnrolled: true });
++
++    // Logout with LogoutDto
++    await request(app.getHttpServer())
++      .post('/api/v1/auth/logout')
++      .set('Authorization', `Bearer ${session.body.accessToken}`)
++      .send({ refreshToken: session.body.refreshToken })
++      .expect(204);
++  });
++
++  it('rejects non-whitelisted DTO fields and weak passwords with RFC 7807 VALIDATION_ERROR', async () => {
++    const res = await request(app.getHttpServer())
++      .post('/api/v1/auth/password/reset')
++      .send({ token: 'a'.repeat(64), newPassword: 'weak', extraField: 'injected' })
++      .expect(400);
++
++    expect(res.headers['content-type']).toContain('application/problem+json');
++    expect(res.body).toMatchObject({
++      status: 400,
++      code: 'VALIDATION_ERROR',
++    });
++  });
++});
+-- 
+2.34.1
+
